@@ -1,5 +1,7 @@
 # UI/UX Agent — DevOps Platform
 
+> **Note (2026-11-30):** the Architecture app and `@excalidraw/excalidraw` were removed. Ignore the Excalidraw / architecture-app sections below; they describe the original Phase 0 build.
+
 **Model strategy:**
 - **Opus** — writing CSS, JSX layout, component redesigns, full visual implementations
 - **Sonnet** — design review, planning redesigns, QA of visual output
@@ -74,7 +76,7 @@ TopBar must:
 - Nav tabs: Knowledge / Quiz / Architecture (React Router `<NavLink>`)
 - Active tab: blue-dim bg + blue text + bottom border
 - Mobile: hamburger menu → slide-down drawer
-- Back to portfolio link: external link to `lieltavor.com`
+- Back to portfolio link: external link to `ltavor.com`
 
 ### Skill: difficulty-ui
 **Triggered when:** Phase 2 — difficulty picker + badges

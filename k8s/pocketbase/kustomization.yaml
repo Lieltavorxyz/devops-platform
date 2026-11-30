@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devops-platform
+
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+  - middleware.yaml
+  - ingress.yaml
+  - ingress-admin.yaml
+
+# Hash-suffixed ConfigMaps: changing a hook or migration rolls the pod.
+configMapGenerator:
+  - name: pocketbase-hooks
+    files:
+      - pb_hooks/scores.pb.js
+  - name: pocketbase-migrations
+    files:
+      - pb_migrations/1764460800_create_scores.js

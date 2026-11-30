@@ -1,0 +1,36 @@
+# Only Traefik (k3s bundles it in kube-system) may reach PocketBase.
+# Egress: DNS, plus HTTPS so the init container can download the release
+# (and so PocketBase can reach S3 / SMTP if backups or mail are enabled).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pocketbase
+  namespace: devops-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: pocketbase
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - { protocol: TCP, port: 8090 }
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - ports:
+        - { protocol: TCP, port: 443 }

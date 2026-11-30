@@ -76,18 +76,25 @@ export function useScores() {
 
     // Try remote
     try {
+      // The fingerprint only keys the local personal best; never send it.
+      // pct is recomputed by the server hook, so sending it is just a hint.
+      const remoteEntry = { ...entry };
+      delete remoteEntry.device_fp;
       const res = await fetch(`${PB_URL}/api/collections/scores/records`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entry),
+        body: JSON.stringify(remoteEntry),
         signal: AbortSignal.timeout(4000),
       });
       if (res.ok) {
         localStorage.setItem(rateLimitKey, Date.now().toString());
         return { ok: true, remote: true };
       }
-    } catch {
-      // PocketBase offline — local save already done
+      console.warn(`[scores] leaderboard rejected submission: HTTP ${res.status}`);
+    } catch (err) {
+      // Backend unreachable: local save already done. Say so instead of
+      // failing silently, so a broken prod backend is noticed.
+      console.warn('[scores] leaderboard unreachable, saved locally only', err);
     }
 
     localStorage.setItem(rateLimitKey, Date.now().toString());
@@ -98,14 +105,21 @@ export function useScores() {
    * Fetch top scores. Falls back to localStorage when PocketBase unavailable.
    */
   const getLeaderboard = async (category, difficulty, limit = 10) => {
+    // category/difficulty come from URL params and are spliced into a
+    // PocketBase filter string: only allow plain slugs.
+    const SLUG = /^[a-z0-9-]{1,64}$/;
+    if (!SLUG.test(category) || !SLUG.test(difficulty)) {
+      return { items: [], source: 'local' };
+    }
     try {
       const filter = encodeURIComponent(`category="${category}"&&difficulty="${difficulty}"`);
       const url = `${PB_URL}/api/collections/scores/records?filter=${filter}&sort=-pct,-score&perPage=${limit}`;
       const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-      if (!res.ok) throw new Error('bad response');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       return { items: data.items || [], source: 'remote' };
-    } catch {
+    } catch (err) {
+      console.warn('[scores] leaderboard unreachable, showing local scores', err);
       return { items: getLocalLeaderboard(category, difficulty, limit), source: 'local' };
     }
   };

@@ -28,7 +28,7 @@ git fetch origin main
 git fetch origin pull/<N>/head        # FETCH_HEAD is now the PR head
 git worktree add --detach .claude/worktrees/review-pr-<N> FETCH_HEAD
 cd .claude/worktrees/review-pr-<N>
-npm ci --legacy-peer-deps
+npm ci
 # Use the PR's config if it has one, otherwise main's; never weaker than main.
 [ -f .gitleaks.toml ] || git show origin/main:.gitleaks.toml > .gitleaks.toml
 gitleaks git . --config .gitleaks.toml --redact --log-opts="origin/main..HEAD"

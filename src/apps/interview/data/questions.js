@@ -1,4 +1,4 @@
-// Senior DevOps interview questions — 25 total across 7 categories.
+// Senior DevOps interview questions — 59 total across 8 categories.
 // Each question has model answer + keyPoints the interviewer listens for,
 // an optional follow-up probing question, and links to relevant KB pages.
 
@@ -44,6 +44,12 @@ export const interviewCategories = [
     label: 'Security',
     description: 'IAM, secrets, supply chain, network policy, RBAC',
     accent: 'red',
+  },
+  {
+    id: 'system-design',
+    label: 'System Design',
+    description: 'Caching, load balancing, queues, network flow, global traffic',
+    accent: 'teal',
   },
 ];
 
@@ -222,7 +228,7 @@ export const interviewQuestions = [
     followUp:
       'What\'s your RTO/RPO target and how do you actually measure it?',
     kbLinks: [
-      { path: '/knowledge/system-design', label: 'System Design' },
+      { path: '/knowledge/multi-region', label: 'Multi-Region' },
       { path: '/knowledge/aws-networking', label: 'AWS Networking' },
     ],
   },
@@ -243,7 +249,7 @@ export const interviewQuestions = [
     ],
     followUp:
       'When would you refuse multi-region and push back on the requirement?',
-    kbLinks: [{ path: '/knowledge/system-design', label: 'System Design' }],
+    kbLinks: [{ path: '/knowledge/multi-region', label: 'Multi-Region' }],
   },
   {
     id: 'mr-003',
@@ -434,7 +440,7 @@ export const interviewQuestions = [
       'How do you roll back a bad promotion without losing audit trail?',
     kbLinks: [
       { path: '/knowledge/argocd', label: 'ArgoCD' },
-      { path: '/knowledge/ci-cd', label: 'CI/CD' },
+      { path: '/knowledge/cicd', label: 'CI/CD' },
     ],
   },
   {
@@ -590,8 +596,779 @@ export const interviewQuestions = [
     followUp:
       'A runner is compromised. What\'s the blast radius in your design?',
     kbLinks: [
-      { path: '/knowledge/ci-cd', label: 'CI/CD' },
+      { path: '/knowledge/cicd', label: 'CI/CD' },
       { path: '/knowledge/secrets', label: 'Secrets' },
+    ],
+  },
+
+  // ───────────── System Design (34) ─────────────
+
+  // Network flow
+  {
+    id: 'sd-001',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'Walk me through what happens when a user types `https://shop.example.com` and hits enter, all the way to the pod and back.',
+    answer:
+      'DNS first: browser and OS cache, then the recursive resolver, which on a miss walks root -> `.com` TLD -> the authoritative server (e.g. Route 53); the answer is often a CNAME to a CDN that resolves to an edge IP near the user, and TTLs control caching at every step. Then a TCP three-way handshake to that IP, then TLS: the Client Hello carries SNI so the edge picks the right certificate, TLS 1.3 costs one round trip, and ALPN negotiates HTTP/2 or HTTP/3. At the CDN edge a cacheable hit is served immediately; a miss goes to origin over a reused connection. The WAF filters bad requests, the regional ALB/NLB terminates TLS (or passes through), picks a healthy target and adds `X-Forwarded-For`. The ingress controller or Gateway routes by host and path to a Service, and kube-proxy (iptables/IPVS) or an eBPF CNI translates the virtual IP to a pod IP; with the AWS LB Controller in IP mode the ALB sends straight to pod IPs. The app hits cache, DB, other services or a queue and the response returns the same way. What breaks in production: mismatched timeouts between layers, TLS terminated in places nobody tracks for certificate rotation, the client IP lost at a proxy, and DNS inside the cluster (ndots:5, conntrack races) adding seconds to calls. First visits pay DNS + TCP + TLS; repeat visits mostly reuse connections.',
+    keyPoints: [
+      'DNS resolution: recursive resolver, authoritative, TTL',
+      'TCP handshake then TLS with SNI',
+      'CDN edge cache hit or miss to origin',
+      'WAF then regional load balancer',
+      'Ingress or Gateway routes to Service',
+      'kube-proxy or eBPF to pod IP',
+      'Timeouts and TLS termination points per hop',
+    ],
+    followUp:
+      'Where exactly is TLS terminated in your design, and is traffic re-encrypted after that point?',
+    kbLinks: [
+      { path: '/knowledge/request-flow', label: 'Request Flow' },
+      { path: '/knowledge/networking', label: 'Networking Fundamentals' },
+    ],
+  },
+  {
+    id: 'sd-002',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'A user reports "the site is slow". How do you find which hop is slow?',
+    answer:
+      'Split the request into phases first: `curl -w` with `time_namelookup` (DNS), `time_connect` (TCP), `time_appconnect` (TLS), `time_starttransfer` (TTFB) and `time_total` tells you whether it is network setup or server time. Then scope it: one user, one ISP, one region, or everyone? RUM and synthetic checks from several regions answer that. Check the CDN cache hit ratio (`x-cache` / `cf-cache-status` headers) since a drop sends load to origin. At the load balancer compare `TargetResponseTime` against total latency and split 5xx into LB-generated vs target-generated. Inside the app, distributed traces (OpenTelemetry) show which span is slow: DB, cache, or a downstream call. Common infra causes: CPU throttling from tight limits, GC pauses, connection pool exhaustion, and in-cluster DNS (ndots:5 causing several lookups per call, the conntrack race causing 5 s delays). The production lesson: slow is usually one dependency at p99, not the average, so always look at percentiles, not means.',
+    keyPoints: [
+      'curl timing breakdown: DNS, connect, TLS, TTFB',
+      'Scope: one user, region, or everyone',
+      'RUM and synthetic checks',
+      'CDN cache hit ratio',
+      'LB target response time vs 5xx source',
+      'Distributed tracing to find the slow span',
+      'p99 percentiles, not averages',
+    ],
+    followUp:
+      'Traces show the time is spent before the request reaches the app. Where do you look next?',
+    kbLinks: [
+      { path: '/knowledge/observability', label: 'Observability' },
+      { path: '/knowledge/request-flow', label: 'Request Flow' },
+    ],
+  },
+  {
+    id: 'sd-003',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Explain the timeouts along client -> CDN -> LB -> ingress -> app -> DB. How should they relate, and what is the classic random 502 bug?',
+    answer:
+      'Request timeouts should get shorter as you go inward, so the inner layer fails first with a clear error instead of an outer layer cutting the connection mid-flight: e.g. DB query 2 s < app request 5 s < ingress 10 s < ALB idle 60 s (the ALB idle timeout default). Keep-alive idle timeouts go the other way: the backend keep-alive timeout must be longer than the load balancer idle timeout. If the backend (Node.js defaults to 5 s, Gunicorn to 2 s; NGINX only if keepalive_timeout was lowered below 60 s, its default is 75 s) closes an idle connection first, the LB can send a request down a connection that was just closed and the user gets a random 502 that never shows up in app logs. Long-running work (uploads, reports) should become async jobs rather than ever-longer timeouts. Deadlines should propagate: if the user gave up at 5 s, downstream work after that is waste, so pass gRPC deadlines or a deadline header. What breaks in production: retries layered on top of mismatched timeouts multiply load, and a timeout longer than the client wait means you do work nobody will read.',
+    keyPoints: [
+      'Inner timeouts shorter than outer',
+      'Backend keep-alive longer than LB idle timeout',
+      'ALB idle timeout default 60 seconds',
+      'Random 502 from closed keep-alive connections',
+      'Long work becomes async jobs',
+      'Propagate deadlines downstream',
+    ],
+    followUp:
+      'You see sporadic ALB 502s with no matching errors in the app logs. What do you check first?',
+    kbLinks: [
+      { path: '/knowledge/request-flow', label: 'Request Flow' },
+      { path: '/knowledge/aws-networking', label: 'AWS Networking' },
+    ],
+  },
+  {
+    id: 'sd-004',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'Where does the client\'s real IP get lost on the way to your pod, and how do you preserve it?',
+    answer:
+      'Every proxy that terminates the TCP connection replaces the source IP with its own. At L7 (CDN, ALB, ingress) the proxy appends to `X-Forwarded-For`; the app must trust only entries added by its own proxies (take the right-most untrusted entry), otherwise clients can spoof their IP. At L4 an NLB can preserve the client IP for many target configurations, or you enable PROXY protocol v2 so the backend reads it from a header the LB prepends; the backend must be configured to expect PROXY protocol or every connection breaks. In Kubernetes, `externalTrafficPolicy: Cluster` (the default) SNATs traffic forwarded between nodes so the pod sees a node IP; `Local` keeps the client IP but only sends to nodes with a local pod, which causes uneven load and requires health checks to reflect it. CDNs add their own headers (Cloudflare `CF-Connecting-IP`, CloudFront `CloudFront-Viewer-Address`). It matters for rate limiting, geo rules, audit logs and fraud detection: rate limiting on a node or LB IP throttles everyone at once.',
+    keyPoints: [
+      'X-Forwarded-For appended at each L7 hop',
+      'Trust only your own proxies, spoofing risk',
+      'PROXY protocol v2 for L4',
+      'externalTrafficPolicy Local vs Cluster SNAT',
+      'Needed for rate limiting, geo rules, audit logs',
+    ],
+    followUp:
+      'Your rate limiter suddenly throttles all users at once after a networking change. What happened?',
+    kbLinks: [
+      { path: '/knowledge/networking', label: 'Networking Fundamentals' },
+      { path: '/knowledge/advanced-networking', label: 'Advanced Networking' },
+    ],
+  },
+
+  // Load balancing
+  {
+    id: 'sd-005',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'ALB vs NLB: when do you pick each, and what limitations bite you with each one?',
+    answer:
+      'ALB is L7: routes by host, path, headers, query and method; supports HTTP/1.1, HTTP/2, gRPC and WebSocket; integrates with WAF, OIDC/Cognito auth, redirects and fixed responses; passes the client IP via `X-Forwarded-For`. NLB is L4: routes by IP and port for TCP, UDP and TLS, gives a static IP per AZ (or Elastic IPs), preserves the client IP or uses PROXY protocol v2, handles sudden spikes with very low latency, supports TLS passthrough, and is required for PrivateLink endpoint services. Pick ALB for web and APIs where you want path routing and WAF; pick NLB for non-HTTP protocols (databases, MQTT, game servers), static IPs for partner allow-listing, PrivateLink, or extreme connection counts. What bites in production: ALB has no static IP (put Global Accelerator in front if partners need one) and scales gradually, so an extreme sudden spike can need pre-warming; NLB has cross-zone load balancing off by default, so unequal target counts per AZ give uneven load; and an NLB in front of gRPC or HTTP/2 pins each long-lived connection to one backend.',
+    keyPoints: [
+      'ALB L7: host, path, header routing, WAF',
+      'NLB L4: TCP, UDP, static IP per AZ',
+      'NLB for PrivateLink and allow-listing',
+      'ALB no static IP, Global Accelerator in front',
+      'NLB cross-zone off by default',
+    ],
+    followUp:
+      'A partner requires a fixed IP to allow-list, but you need path-based routing. What do you build?',
+    kbLinks: [{ path: '/knowledge/aws-networking', label: 'AWS Networking' }],
+  },
+  {
+    id: 'sd-006',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Compare load balancing algorithms. When is each one the wrong choice?',
+    answer:
+      'Round robin is simple but wrong when request cost varies a lot or backends differ in size. Least outstanding requests / least connections sends to the least busy target and handles uneven request cost well (ALB supports least outstanding requests), but it can pile traffic onto a fast-failing server because a server that errors instantly looks idle; this is a classic way one broken pod eats most of the traffic. Weighted balancing handles mixed instance sizes and canaries (90/10). Hash-based / consistent hashing sends the same key to the same backend, good for caches and affinity; adding or removing a node moves only about 1/N of keys, but a hot key still overloads one node. Power of two choices (P2C: pick two random backends, send to the less loaded) is used by Envoy and is near-optimal with little coordination. In production also turn on slow start for new targets, since a cold pod (JIT, empty caches) receiving a full share of traffic immediately can fall over and flap.',
+    keyPoints: [
+      'Round robin: bad with uneven request cost',
+      'Least connections: fast-failing server attracts traffic',
+      'Weighted for canaries and mixed sizes',
+      'Consistent hashing moves 1/N keys, hot key risk',
+      'Power of two choices (P2C) in Envoy',
+      'Slow start for cold targets',
+    ],
+    followUp:
+      'One pod starts returning 500s in 2 ms and suddenly gets most of the traffic. Explain why and fix it.',
+    kbLinks: [
+      { path: '/knowledge/service-mesh', label: 'Service Mesh' },
+      { path: '/knowledge/networking', label: 'Networking Fundamentals' },
+    ],
+  },
+  {
+    id: 'sd-007',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'How do load balancer health checks go wrong, and how should liveness and readiness differ?',
+    answer:
+      'The LB probes each target (e.g. `GET /healthz` every 10 s, healthy after N passes, unhealthy after M failures). Too shallow: the endpoint returns 200 while the app cannot reach its DB, so traffic keeps going to broken pods. Too deep: the check calls the DB, the DB has a blip, every target fails at the same moment and the LB has no healthy targets (many LBs then fail open and send to all, which may or may not save you). Rule: liveness answers "is this process stuck?" with no dependencies, because a failing liveness probe restarts the container; readiness answers "can I serve right now?" and may check critical local dependencies carefully. Kubernetes and the LB can disagree: the pod is Ready but the ALB target is still in `initial`, or the reverse during shutdown, so use readiness gates with the AWS LB Controller. Thresholds that are too slow (3 failures x 30 s) mean 90 seconds of errors before removal. The worst production pattern is a liveness probe that checks the DB: a DB slowdown restarts every pod in the fleet at once.',
+    keyPoints: [
+      'Shallow check hides broken dependencies',
+      'Deep check fails all targets at once',
+      'Liveness no dependencies, readiness can serve',
+      'Fail open when no healthy targets',
+      'Readiness gates to sync k8s and ALB',
+      'Threshold times interval equals detection time',
+    ],
+    followUp:
+      'Your DB had a 20-second blip and every pod in the cluster restarted. What was misconfigured?',
+    kbLinks: [
+      { path: '/knowledge/k8s-failures', label: 'K8s Failures' },
+      { path: '/knowledge/sre', label: 'SRE' },
+    ],
+  },
+  {
+    id: 'sd-008',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Every rolling deploy produces a small burst of 502/503 errors. Why, and how do you deploy without dropping requests?',
+    answer:
+      'The race: Kubernetes sends SIGTERM to the pod at the same time as it removes the pod from endpoints, and kube-proxy, the ingress controller and the ALB all learn about the removal asynchronously, so they keep sending traffic for a few seconds to a process that is already shutting down. Fix it in layers: a `preStop` hook with a short sleep (5-15 s) so the pod keeps serving while endpoints propagate; the app handles SIGTERM by stopping new connections, finishing in-flight requests, then exiting; `terminationGracePeriodSeconds` longer than preStop plus drain time; the ALB deregistration delay (default 300 s, often lowered to 30-60 s) so the LB stops new requests but lets in-flight ones finish; pod readiness gates with the AWS LB Controller so new pods are not marked Ready until the ALB sees them healthy; and PodDisruptionBudgets so node drains do not take too many replicas at once. What breaks in production: apps that exit immediately on SIGTERM, a grace period shorter than the preStop sleep, and a 300 s deregistration delay making deploys and scale-down painfully slow.',
+    keyPoints: [
+      'SIGTERM and endpoint removal race',
+      'preStop sleep while endpoints propagate',
+      'Graceful shutdown: finish in-flight requests',
+      'terminationGracePeriodSeconds longer than drain',
+      'ALB deregistration delay default 300 seconds',
+      'Readiness gates and PodDisruptionBudgets',
+    ],
+    followUp:
+      'How would you prove in CI or staging that a deploy drops zero requests?',
+    kbLinks: [
+      { path: '/knowledge/k8s-core', label: 'Kubernetes Core' },
+      { path: '/knowledge/k8s-failures', label: 'K8s Failures' },
+    ],
+  },
+  {
+    id: 'sd-009',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'One backend pod is getting 3x the traffic of the others. What are the likely causes?',
+    answer:
+      'The most common cause is long-lived connections behind L4 balancing: HTTP/2, gRPC or keep-alive clients open one connection and every request rides it, so an L4 balancer (NLB, a plain Kubernetes Service) pins that client to one pod; fix with L7 per-request balancing (Envoy, a mesh, ALB with gRPC), client-side balancing, or a max connection age so clients reconnect. Other causes: NLB cross-zone load balancing off (the default) with unequal targets per AZ, so each AZ gets an equal share regardless of how many pods it has; hash-based routing with a hot key; sticky sessions with a few heavy users; `externalTrafficPolicy: Local` with uneven pod spread across nodes; clients that resolved DNS once and stuck to one IP; and after a scale-out, existing connections stay on old pods while new pods only get new connections. A freshly started pod receiving a burst before it is warm points to missing slow start. In production this shows up as one pod hitting CPU limits and getting throttled while HPA sees a moderate average and does not scale.',
+    keyPoints: [
+      'gRPC / HTTP/2 long-lived connections pinned at L4',
+      'L7 or client-side balancing, max connection age',
+      'Cross-zone load balancing off with uneven AZs',
+      'Hot key with hash routing',
+      'Sticky sessions or externalTrafficPolicy Local',
+      'Scale-out does not rebalance existing connections',
+    ],
+    followUp:
+      'You moved a service to gRPC and HPA stopped helping. Explain.',
+    kbLinks: [
+      { path: '/knowledge/service-mesh', label: 'Service Mesh' },
+      { path: '/knowledge/advanced-networking', label: 'Advanced Networking' },
+    ],
+  },
+
+  // Caching
+  {
+    id: 'sd-010',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'When should you add a cache, and how does cache-aside work? Why delete the key on write instead of updating it?',
+    answer:
+      'Add a cache when reads greatly outnumber writes, the same data is read repeatedly, the source is slow or expensive, and slightly stale data is acceptable. Do not when data must be exact at read time (balance at payment), every request is unique (low hit ratio), or the DB is fine and a missing index is the real problem. Cache-aside (lazy loading) is the default: the app checks the cache, on a miss reads the DB and writes the value with a TTL; on write it updates the DB then deletes the key. Read-through puts that logic in the cache layer; write-through writes cache and DB synchronously (fresh but slower writes); write-behind flushes to the DB asynchronously and risks data loss if the cache dies. Delete instead of update because two concurrent writers can update the cache in the opposite order to the DB and leave it permanently wrong; a delete forces the next read to load the current value. In production a cache is a new dependency that can fail and a second copy of the truth that can be wrong, and teams often discover their DB can no longer survive without it.',
+    keyPoints: [
+      'Read-heavy, repeated reads, stale acceptable',
+      'Cache-aside: miss loads DB, set with TTL',
+      'Delete key on write, not update',
+      'Concurrent writer race leaves stale value',
+      'Write-behind risks data loss',
+      'Cache is a new failure point',
+    ],
+    followUp:
+      'What hit ratio would make you remove a cache, and how would you measure the impact first?',
+    kbLinks: [{ path: '/knowledge/database-scaling', label: 'Database Scaling' }],
+  },
+  {
+    id: 'sd-011',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'How do you invalidate a cache, and what race condition still serves stale data after a delete?',
+    answer:
+      'Options from simplest: TTL only (bounded staleness, choose by how stale is acceptable: seconds for prices, hours for descriptions); explicit delete on write; event-driven invalidation where CDC (Debezium) or domain events publish "product 42 changed" and consumers delete keys, which decouples writers from cache knowledge; versioned keys (`product:42:v17`, or hashed asset filenames on a CDN that can be cached forever); and CDN purge APIs for HTML and API responses, which take seconds to propagate and are usually rate-limited, so a design that needs thousands of purges per second is wrong. The classic race: a reader misses, loads the old value from the DB, a writer updates the DB and deletes the key, then the slow reader writes the old value back, and it stays stale until the TTL expires. Mitigations: always keep a TTL as a safety net, delayed double-delete, or versioning. In production the struggle is that invalidation logic spreads across every writer, and one forgotten code path (a batch job, an admin tool writing directly to the DB) leaves stale data with no error anywhere.',
+    keyPoints: [
+      'TTL as bounded staleness and safety net',
+      'Explicit delete on write',
+      'Event-driven invalidation via CDC',
+      'Versioned keys and hashed asset names',
+      'CDN purge propagation and rate limits',
+      'Stale read-back race after delete',
+    ],
+    followUp:
+      'A batch job updates prices directly in the DB at night. How do you keep the cache correct?',
+    kbLinks: [{ path: '/knowledge/database-scaling', label: 'Database Scaling' }],
+  },
+  {
+    id: 'sd-012',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'What is a cache stampede (thundering herd) and how do you prevent it?',
+    answer:
+      'A popular key expires and thousands of concurrent requests miss at the same moment; all of them query the DB for the same value, the DB slows or falls over, and the cache never gets refilled because the rebuild queries keep timing out. Prevention: request coalescing / single-flight so only one request rebuilds the key while others wait or get the stale value (a Redis lock with `SET key value NX PX`); serve stale while revalidating in the background (`stale-while-revalidate` on CDNs); jittered TTLs (`300 + random(0, 60)`) so keys loaded together do not expire together; probabilistic early refresh before expiry; and warming the cache before sending traffic after a deploy or a cache cluster restart. The same thing happens at a larger scale when a whole cache node or cluster restarts empty, and at deploy time when a cache key format changes and every key misses at once. In production the stampede is often triggered by something unrelated, like a key format change shipped in an ordinary release.',
+    keyPoints: [
+      'Popular key expires, mass misses hit DB',
+      'Request coalescing / single-flight lock',
+      'Stale-while-revalidate',
+      'Jittered TTLs',
+      'Probabilistic early refresh',
+      'Warm cache after restart or deploy',
+    ],
+    followUp:
+      'You change the cache key format in a release. What happens at deploy time and how do you roll it out safely?',
+    kbLinks: [
+      { path: '/knowledge/database-scaling', label: 'Database Scaling' },
+      { path: '/knowledge/sre', label: 'SRE' },
+    ],
+  },
+  {
+    id: 'sd-013',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Your Redis cache cluster goes down. What happens to the system, and how should you have designed for it?',
+    answer:
+      'If the cache is holding up the DB, losing it sends the full read load to the DB: at a 95% hit ratio the DB suddenly sees 20x its usual reads and may not survive, which turns a cache outage into a full outage. Design for it: know your DB headroom without the cache and load-test that scenario; wrap cache calls in a circuit breaker with short timeouts, fall through to the DB with a concurrency limit, and shed or degrade the rest (serve defaults, hide non-critical widgets); run replicas with automatic failover (ElastiCache Multi-AZ, Redis Sentinel, Redis Cluster); and bring it back gradually, because an empty cache after recovery is another stampede. Never keep the only copy of important data in a cache unless it is configured and operated as a database with persistence and backups. Production struggles: client libraries with long default timeouts that make every request hang instead of failing fast, failovers that change the primary endpoint while clients cache the old DNS, and session data stored only in Redis logging every user out.',
+    keyPoints: [
+      'Full read load falls on the DB',
+      'Know DB headroom without cache, load-test it',
+      'Circuit breaker, short timeouts, fail fast',
+      'Concurrency limit and graceful degradation',
+      'Replicas with automatic failover',
+      'Recover gradually, empty cache stampede',
+    ],
+    followUp:
+      'How would you test this failure safely before it happens for real?',
+    kbLinks: [
+      { path: '/knowledge/database-scaling', label: 'Database Scaling' },
+      { path: '/knowledge/incident', label: 'Incident Response' },
+    ],
+  },
+  {
+    id: 'sd-014',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'What are hot keys and cache penetration, and how do you handle each?',
+    answer:
+      'A hot key is one key getting a huge share of traffic (a flash-sale product, a celebrity profile). In a sharded cache it lives on one node, which saturates its CPU or network while the other nodes idle, so adding nodes does not help. Fixes: a local in-process cache in front of Redis for a few seconds, which absorbs most reads; replicating the key under suffixes (`product:42#1`..`#N`) and reading a random one; read replicas for that shard; and detection via `redis-cli --hotkeys` with an LFU eviction policy or per-key client metrics. Cache penetration is requests for keys that do not exist: they always miss and always hit the DB, so a bug or an attacker iterating random IDs bypasses the cache entirely. Fixes: negative caching (cache "not found" with a short TTL), a Bloom filter of existing IDs in front of the DB, input validation and per-client rate limiting. Related Redis struggles in production: big keys (multi-MB values) and commands like `KEYS *` block everyone because Redis executes commands on a single thread, so use `SCAN`.',
+    keyPoints: [
+      'Hot key saturates one shard',
+      'Local in-process cache in front',
+      'Replicate key with random suffix',
+      'Penetration: missing keys always hit DB',
+      'Negative caching with short TTL',
+      'Bloom filter of existing IDs',
+    ],
+    followUp:
+      'A flash sale starts in 10 minutes for a single product. What do you change right now?',
+    kbLinks: [{ path: '/knowledge/database-scaling', label: 'Database Scaling' }],
+  },
+  {
+    id: 'sd-015',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'How do you cache API responses and a dynamic site at the CDN, and what is the biggest risk?',
+    answer:
+      'Static assets get hashed filenames and `Cache-Control: public, max-age=31536000, immutable`, so they can be cached forever and new deploys get new names. `index.html` gets `no-cache` (revalidate every time) so a deploy shows up immediately. Public API data can use `Cache-Control: public, s-maxage=60, stale-while-revalidate=30`; anything user-specific gets `private` or `no-store`. Cache key design is the core skill: include only what changes the response (path, specific query params, `Accept-Language` if localized). Including all headers and cookies drops the hit ratio to near zero; forgetting one that matters serves the wrong variant. The biggest risk is caching a personalized or authenticated response publicly, so one user sees another user\'s account page; default to never caching responses to requests with an `Authorization` header or session cookie. Other production struggles: purges that propagate slowly or are rate-limited, an origin sending `Set-Cookie` on every response which blocks caching, and a misconfigured cache that sends everything to origin and quietly multiplies origin load.',
+    keyPoints: [
+      'Hashed assets with long max-age immutable',
+      'index.html no-cache',
+      's-maxage and stale-while-revalidate for APIs',
+      'Cache key includes only varying inputs',
+      'Never cache authenticated or personalized responses',
+      'Private or no-store for user data',
+    ],
+    followUp:
+      'Users report seeing someone else\'s name in the header after a CDN change. What do you do in the first 10 minutes?',
+    kbLinks: [
+      { path: '/knowledge/request-flow', label: 'Request Flow' },
+      { path: '/knowledge/incident', label: 'Incident Response' },
+    ],
+  },
+
+  // Message brokers and queues
+  {
+    id: 'sd-016',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'When do you need a message broker, and how do you choose between SQS, SNS, Kafka and RabbitMQ?',
+    answer:
+      'Use a broker for decoupling (the order service publishes `OrderPlaced` and does not wait for email, analytics and inventory), load leveling (a 10x burst lands in the queue and workers drain at a rate the DB can handle), slow or unreliable work (respond `202 Accepted`, process in the background), fan-out, and replayable event streams. It is the wrong choice when the caller needs the result now, when volume is low with one consumer (a DB table with `SELECT ... FOR UPDATE SKIP LOCKED` works), or when the team cannot operate and debug an async system. SQS Standard is a queue with competing consumers and best-effort ordering, retained until consumed (up to 14 days), no replay; SQS FIFO gives strict ordering per message group at lower throughput. SNS and EventBridge are push pub/sub for fan-out and rule-based routing; the common AWS pattern is SNS -> multiple SQS queues so each consumer gets its own buffer. RabbitMQ is a broker with exchanges for complex routing and per-message acks. Kafka and Kinesis are partitioned append-only logs: strict ordering per partition, time or size retention, consumers track offsets and can replay, built for high-throughput streams and CDC. In production, async systems move failures out of sight: a request "succeeds" and the work fails silently later.',
+    keyPoints: [
+      'Decoupling, load leveling, fan-out',
+      'Wrong when caller needs result now',
+      'SQS queue, competing consumers, no replay',
+      'SNS fan-out to multiple SQS queues',
+      'Kafka partitioned log, replay, offsets',
+      'Ordering per partition or message group',
+    ],
+    followUp:
+      'Three teams want to consume the same order events at different speeds. Which design, and why?',
+    kbLinks: [{ path: '/knowledge/k8s-patterns', label: 'K8s Patterns' }],
+  },
+  {
+    id: 'sd-017',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Explain at-most-once, at-least-once and exactly-once delivery. How do you make a consumer idempotent?',
+    answer:
+      'At-most-once acks before processing, so a crash loses the message; acceptable only for data you can lose. At-least-once acks after processing, so a crash after processing but before the ack redelivers the message; this is the default for almost every system. Exactly-once end to end is really at-least-once delivery plus idempotent processing: Kafka provides exactly-once semantics within Kafka (idempotent producer plus transactions for read-process-write between topics), but the moment you write to an external DB or call an API you need idempotency yourself. So assume duplicates. Idempotent consumers: store processed message ids in a table with a unique constraint and insert the id in the same DB transaction as the business change, skipping on conflict; prefer naturally idempotent operations (`SET status = \'shipped\'` is, `balance = balance - 10` is not); apply upserts only when `event.version > row.version`; and pass an idempotency key to external providers such as payment APIs. Production struggle: dedup stored in a different place than the business write (e.g. Redis) leaves a crash window where the side effect happened but the id was never recorded.',
+    keyPoints: [
+      'At-least-once is the default',
+      'Exactly-once is at-least-once plus idempotency',
+      'Kafka exactly-once only within Kafka',
+      'Processed id with unique constraint, same transaction',
+      'Version checks on upserts',
+      'Idempotency key to external APIs',
+    ],
+    followUp:
+      'A customer was emailed the same receipt four times. Walk through the likely causes.',
+    kbLinks: [{ path: '/knowledge/k8s-patterns', label: 'K8s Patterns' }],
+  },
+  {
+    id: 'sd-018',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Your service inserts an order into the DB and then publishes `OrderPlaced`. What is wrong with that, and how do you fix it?',
+    answer:
+      'This is the dual-write problem: if the process crashes, or the broker is unavailable, between the DB commit and the publish, the order exists but no event was ever sent, so inventory and email never happen; publishing first has the reverse problem (event for an order that rolled back). You cannot make two systems commit atomically without a distributed transaction. The standard fix is the transactional outbox: in the same DB transaction, insert the order and a row into an `outbox` table; a separate relay (a poller or CDC such as Debezium reading the DB log) publishes outbox rows and marks them sent. Delivery is at-least-once, so consumers must be idempotent. An alternative is CDC directly on the business tables, with no outbox table, but the events then mirror table structure instead of being designed domain events. Production struggles: the relay becomes a critical component that needs monitoring (outbox row age), the outbox table grows unless cleaned up, and relay failover can republish a batch, which is fine only if consumers really are idempotent.',
+    keyPoints: [
+      'Dual-write problem: crash between commit and publish',
+      'Transactional outbox in same DB transaction',
+      'Relay via poller or CDC (Debezium)',
+      'At-least-once, idempotent consumers',
+      'Monitor outbox age, clean up table',
+    ],
+    followUp:
+      'How would you alert if the outbox relay silently stopped publishing?',
+    kbLinks: [{ path: '/knowledge/database-scaling', label: 'Database Scaling' }],
+  },
+  {
+    id: 'sd-019',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'How do you guarantee messages for the same entity are processed in order, and what breaks that ordering?',
+    answer:
+      'Kafka orders messages per partition only: partition by key (`order_id`) so all events for one order land on the same partition, which one consumer in the group reads at a time. Global ordering across all keys means one partition and no parallelism. In SQS FIFO, set `MessageGroupId = order_id` to get ordering within the group and parallelism across groups. Things that break ordering in production: retries that re-queue a failed message behind newer ones; increasing the partition count, which remaps keys to different partitions so old and new events for one key sit in different partitions for a while; producer retries without idempotence (set `enable.idempotence=true`); multiple producers writing the same key; and consumers that process a batch in parallel threads. Often the more robust design is to make consumers tolerate disorder: carry a version or sequence number in each event and ignore events older than the state already applied.',
+    keyPoints: [
+      'Kafka ordering per partition only',
+      'Partition key per entity (order_id)',
+      'SQS FIFO MessageGroupId',
+      'Adding partitions remaps keys',
+      'Retries and producer idempotence',
+      'Version numbers to tolerate disorder',
+    ],
+    followUp:
+      'You need to double the partition count of a busy topic. How do you do it without breaking consumers?',
+    kbLinks: [{ path: '/knowledge/k8s-patterns', label: 'K8s Patterns' }],
+  },
+  {
+    id: 'sd-020',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'Explain the SQS visibility timeout and its classic bug, and how a dead-letter queue should be operated.',
+    answer:
+      'When a consumer receives an SQS message it becomes invisible to other consumers for the visibility timeout (default 30 seconds). If the consumer deletes it in time, it is done; if not, it becomes visible again and another consumer receives it. Classic bug: processing takes 45 s with a 30 s timeout, so a second consumer picks it up while the first is still working, producing duplicates, and the receive count climbs until the message lands in the DLQ even though nothing was really wrong. Fix: set the timeout above worst-case processing time, or extend it with `ChangeMessageVisibility` as a heartbeat; use long polling (`WaitTimeSeconds` up to 20) to cut empty receives and cost. A DLQ catches messages after `maxReceiveCount` failed attempts (the redrive policy) so a poison message does not loop forever. Operating it: alert on DLQ depth above zero, since a DLQ nobody watches is just a slower way to lose data; keep error context; have redrive tooling to replay after fixing the bug (consumers must be idempotent); and send permanent errors such as validation failures straight to the DLQ instead of wasting retries.',
+    keyPoints: [
+      'Visibility timeout default 30 seconds',
+      'Processing longer than timeout causes duplicates',
+      'ChangeMessageVisibility heartbeat',
+      'DLQ after maxReceiveCount',
+      'Alert on DLQ depth above zero',
+      'Redrive after fix, idempotent consumers',
+    ],
+    followUp:
+      'The DLQ has 40,000 messages after a bad deploy. How do you recover safely?',
+    kbLinks: [{ path: '/knowledge/observability', label: 'Observability' }],
+  },
+  {
+    id: 'sd-021',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'What goes wrong when running Kafka in production, and how do you handle consumers falling behind?',
+    answer:
+      'Consumer group rebalances: a consumer exceeds `max.poll.interval.ms` between polls, gets kicked, the group rebalances and processing pauses for everyone, the slow consumer rejoins and it repeats; fix with smaller batches, faster processing, the cooperative sticky assignor and static membership. Partition count caps parallelism (at most one consumer per partition per group, so extra consumers sit idle), cannot be reduced, and increasing it remaps keys. Durability needs `acks=all`, `min.insync.replicas=2` and replication factor 3, or acknowledged writes can be lost when a broker dies. Skewed keys create hot partitions; disks must be sized for retention x throughput, and a full broker disk is an outage. For backpressure, monitor consumer lag per partition and the age of the oldest unprocessed message, which says more than depth; autoscale consumers on lag (KEDA), but only up to the partition count and only as far as the downstream DB can take. The nastiest failure: if consumers fall behind for longer than retention, data is deleted before it is ever read. Managed Kafka (MSK, Confluent) is usually worth it.',
+    keyPoints: [
+      'Consumer group rebalance storms',
+      'max.poll.interval.ms, cooperative sticky assignor',
+      'Partitions cap consumer parallelism',
+      'acks=all, min.insync.replicas, replication factor 3',
+      'Monitor consumer lag per partition',
+      'Lag beyond retention deletes unread data',
+    ],
+    followUp:
+      'Lag on one partition keeps growing while the others are near zero. What is going on?',
+    kbLinks: [
+      { path: '/knowledge/observability', label: 'Observability' },
+      { path: '/knowledge/autoscaling', label: 'Autoscaling' },
+    ],
+  },
+
+  // Databases and consistency
+  {
+    id: 'sd-022',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Your Postgres primary is at 90% CPU. What are your options, in order, and what are the struggles with read replicas?',
+    answer:
+      'Cheapest and safest first: find the queries (`pg_stat_statements`, Performance Insights), since a few usually dominate, then add an index, fix an N+1, or stop selecting wide rows; add connection pooling if the CPU goes to connection churn; cache hot reads; add read replicas for reads that tolerate lag; scale vertically, which is minutes of work and often the right call; move workloads out (analytics to a warehouse, search to OpenSearch, queues out of the DB); partition big tables, often by time; and shard only when one primary truly cannot hold the writes, because sharding is a one-way door. Replica struggles in production: replication lag means a user writes then reads from a replica and does not see their own write, so route reads to the primary for a short window after a write or per session; lag spikes under heavy writes or long queries on the replica; replicas do nothing for write throughput; and failover with async replication can lose the last transactions, while apps that cache DNS (JVM defaults are a classic) keep connecting to the old endpoint.',
+    keyPoints: [
+      'Find queries first: pg_stat_statements, indexes',
+      'Connection pooling',
+      'Read replicas for lag-tolerant reads',
+      'Vertical scale before sharding',
+      'Replication lag and read-your-writes',
+      'Sharding is a one-way door',
+    ],
+    followUp:
+      'Users say their profile change "did not save" but it is in the DB. What is happening?',
+    kbLinks: [{ path: '/knowledge/database-scaling', label: 'Database Scaling' }],
+  },
+  {
+    id: 'sd-023',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'The DB went down during a traffic spike, but query load looked normal. Why can\'t Postgres handle 10,000 connections, and what do you do?',
+    answer:
+      'Postgres uses a process per connection: each costs memory and adds context switching and lock contention, and throughput usually peaks at a few hundred active connections. Connection count is a product: 200 pods x a pool of 20 = 4,000 connections, even if most are idle. That is why many "DB outages" are really an HPA scale-out: autoscaling pods silently multiplies DB connections until the DB hits `max_connections` or runs out of memory. Fixes: put PgBouncer or RDS Proxy in transaction pooling mode so thousands of client connections are multiplexed onto tens of real DB connections; right-size app pools and calculate the total as max replicas x pool size; cap HPA max replicas with the DB in mind; and alert on DB connection count. Caveat with transaction pooling: session-level features (`SET`, advisory locks, prepared statements in older setups) behave differently, so test the app against the pooler, not just the DB.',
+    keyPoints: [
+      'Process per connection in Postgres',
+      'Pods x pool size = total connections',
+      'HPA scale-out multiplies DB connections',
+      'PgBouncer or RDS Proxy transaction pooling',
+      'Session features break with transaction pooling',
+      'Alert on connection count, cap max replicas',
+    ],
+    followUp:
+      'How would you size the pool per pod for a service that scales from 10 to 150 replicas?',
+    kbLinks: [
+      { path: '/knowledge/database-scaling', label: 'Database Scaling' },
+      { path: '/knowledge/autoscaling', label: 'Autoscaling' },
+    ],
+  },
+  {
+    id: 'sd-024',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'How do you run a zero-downtime schema migration, for example renaming a column on a large, busy table?',
+    answer:
+      'Use expand / contract (parallel change). Expand: add the new column or table, nullable, unused by code, fully backward compatible. Deploy code that writes to both old and new. Backfill existing rows in small batches to avoid long locks and replication lag spikes. Deploy code that reads from the new column. Stop writing the old one. Contract: drop the old column in a later release. Each step must work with both the old and the new app version, because during a rolling deploy both run side by side, and a rollback must also be safe. What breaks in production: `ALTER TABLE` operations that rewrite the table or take an exclusive lock (changing a column type, adding a column with a volatile default, creating an index without `CONCURRENTLY`); a migration waiting on a lock behind a long-running query, which then blocks every other query queued behind it (set a `lock_timeout`); and backfills that saturate replicas and cause replication lag that read-your-writes logic does not expect.',
+    keyPoints: [
+      'Expand / contract (parallel change)',
+      'Write both, backfill in batches, read new',
+      'Old and new app versions run side by side',
+      'Avoid table rewrites and exclusive locks',
+      'CREATE INDEX CONCURRENTLY',
+      'lock_timeout to avoid lock queues',
+    ],
+    followUp:
+      'A migration has been "running" for 10 minutes and the API is timing out. What do you check?',
+    kbLinks: [
+      { path: '/knowledge/database-scaling', label: 'Database Scaling' },
+      { path: '/knowledge/cicd', label: 'CI/CD' },
+    ],
+  },
+
+  // Multi-region and global traffic
+  {
+    id: 'sd-025',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'How do you route users around the world to the nearest healthy region? Compare DNS-based routing with anycast.',
+    answer:
+      'DNS-based routing with Route 53: latency-based records answer with the region that has the lowest measured latency from the user\'s resolver; geolocation routes by country or continent (needed for compliance); geoproximity routes by distance with a bias; weighted records shift traffic gradually or canary a region; failover records pair primary and secondary with health checks; and you combine them, latency routing on top with a health check on each regional record. DNS limits: resolvers and clients cache answers and some ignore TTLs; the decision is based on the resolver\'s location, not the user\'s (EDNS Client Subnet helps with public resolvers); and failover takes TTL plus health check time. Anycast (AWS Global Accelerator, Cloudflare, GCP global load balancing) announces the same static IPs from many edges via BGP; users enter the provider backbone at the nearest edge and are sent to the nearest healthy regional endpoint, with failover in seconds, no DNS caching problem, and static IPs for allow-listing. CloudFront picks an edge via DNS by default; its anycast static IPs are an opt-in feature (for allow-listing or zero-rating), so the AWS anycast front door for regional endpoints is still Global Accelerator. In production the struggle with DNS failover is clients still hitting the dead region for minutes after you flipped the record.',
+    keyPoints: [
+      'Route 53 latency, geolocation, weighted, failover',
+      'Health check per regional record',
+      'DNS caching and TTLs delay failover',
+      'Resolver location, not user location',
+      'Anycast static IPs via BGP (Global Accelerator)',
+      'CloudFront routes by DNS by default (anycast static IPs are opt-in)',
+    ],
+    followUp:
+      'You fail over a region with Route 53 and 15% of traffic still hits the dead region 10 minutes later. Why?',
+    kbLinks: [
+      { path: '/knowledge/multi-region', label: 'Multi-Region' },
+      { path: '/knowledge/aws-networking', label: 'AWS Networking' },
+    ],
+  },
+  {
+    id: 'sd-026',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'What are your options for replicating data across regions, and how does PACELC explain the trade-off?',
+    answer:
+      'CAP says that during a network partition you either refuse some requests to stay consistent or keep answering and risk stale or conflicting data. PACELC adds the everyday case: else, without a partition, you trade latency against consistency; synchronous replication to another region makes every write wait a cross-region round trip, async is fast but a failover can lose recent writes. Options: a single writer with async replicas (Aurora Global Database, cross-region RDS replicas) gives local reads, writes paying the trip to one region, typical lag around a second, and failover by promoting a secondary; multi-writer with conflict resolution (DynamoDB Global Tables with last-writer-wins, Cassandra) gives local writes everywhere, but concurrent updates to the same item conflict and one silently wins; partitioning data by home region gives local, conflict-free writes but requires the routing layer to know each user\'s home; globally consistent databases (Spanner, CockroachDB) use consensus and pay cross-region latency per write. You cannot have local-latency writes everywhere and strong consistency, so choose per data type: catalog single-writer, cart multi-writer, payments single-writer strongly consistent. In production, last-writer-wins on skewed clocks loses data silently.',
+    keyPoints: [
+      'CAP: consistency vs availability under partition',
+      'PACELC: latency vs consistency otherwise',
+      'Single writer + async replicas (Aurora Global)',
+      'Multi-writer last-writer-wins conflicts',
+      'Partition by home region',
+      'Choose per data type',
+    ],
+    followUp:
+      'Which of your services could tolerate last-writer-wins, and which absolutely cannot?',
+    kbLinks: [
+      { path: '/knowledge/multi-region', label: 'Multi-Region' },
+      { path: '/knowledge/database-scaling', label: 'Database Scaling' },
+    ],
+  },
+  {
+    id: 'sd-027',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Walk me through a regional failover step by step. What actually goes wrong when teams do it for real?',
+    answer:
+      'Detect with synthetic checks from several external locations, regional endpoint health checks and error-rate SLO alerts, requiring several consecutive failures to avoid flapping. Decide: traffic shifting for stateless tiers can be automated, but promoting the database is often a manual approval because of data loss and split-brain risk. Shift traffic by marking the region unhealthy in Route 53 or Global Accelerator, or changing weights, while watching the surviving region\'s capacity. Promote the secondary database and repoint apps. Communicate on the status page and incident channel. Fail back later, carefully: resync data, then shift gradually. What goes wrong: the standby cannot take the load (autoscaling too slow, vCPU, IP or NAT quotas too low in the passive region); hidden dependencies on the failed region (CI, the container registry, a secrets store, DNS zone management, a control plane that only lives there); split brain, where both regions accept writes, so fence the old primary first; DNS caching keeps clients on the dead region; data in the replication lag window is lost and must be reconciled; and the runbook was never tested. Run game days regularly.',
+    keyPoints: [
+      'Detect with external synthetics, avoid flapping',
+      'Manual approval for DB promotion',
+      'Standby capacity and quotas',
+      'Hidden dependencies on the failed region',
+      'Split brain: fence the old primary',
+      'Game days to test failover',
+    ],
+    followUp:
+      'Name three dependencies in your current stack that would silently live in only one region.',
+    kbLinks: [
+      { path: '/knowledge/multi-region', label: 'Multi-Region' },
+      { path: '/knowledge/incident', label: 'Incident Response' },
+    ],
+  },
+  {
+    id: 'sd-028',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'What is a cell-based architecture, and how do cells and shuffle sharding reduce blast radius?',
+    answer:
+      'Split the system into many identical, independent cells, each a full stack of services plus its own data, each serving a subset of customers, with a thin routing layer that maps customer -> cell. A bad deploy, a poison request or a noisy tenant then affects only one cell\'s customers. Scaling means adding cells rather than growing one giant cluster, and each cell has a known maximum size you have load-tested. Deploys go cell by cell, so a bad release is caught at a small blast radius. Shuffle sharding goes further: each customer is mapped to a random subset of nodes, so a poison customer only hurts the few customers that share its exact subset. Regions are a coarse form of cell, and cells usually exist within regions too. What breaks in production: the router becomes the most critical component and must stay very simple and highly available; migrating customers between cells is hard; cross-cell features (global search, analytics, admin views) need separate paths; and a single giant tenant can outgrow a cell.',
+    keyPoints: [
+      'Independent cells, each a full stack with data',
+      'Thin routing layer maps customer to cell',
+      'Blast radius limited to one cell',
+      'Deploy cell by cell',
+      'Shuffle sharding',
+      'Router is critical, cross-cell features hard',
+    ],
+    followUp:
+      'How would you decide the maximum size of a cell?',
+    kbLinks: [
+      { path: '/knowledge/multi-region', label: 'Multi-Region' },
+      { path: '/knowledge/sre', label: 'SRE' },
+    ],
+  },
+
+  // Resilience and rate limiting
+  {
+    id: 'sd-029',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'How can retries turn a small slowdown into an outage, and how do you retry safely?',
+    answer:
+      'A dependency slows down, callers time out and retry, load on the dependency doubles or triples, it gets slower, and more retries follow. With retries at every layer (client 3x, gateway 3x, service 3x) one user request becomes 27 calls to the struggling dependency: a retry storm. Safe retries: exponential backoff with jitter so clients do not retry in sync; a retry budget (e.g. retries capped at 10% of requests, beyond that fail fast); retry at one layer only, usually closest to the caller; retry only idempotent operations (GET, or POST with an idempotency key); never retry errors that will not change (400, 401, 404); and a circuit breaker that, after N failures, stops calling for a cool-down, then lets a few test requests through (half-open). Production struggle: retries are configured in many places nobody sees together (SDK defaults, the mesh, the ingress, the app), so the real amplification factor is unknown until an incident reveals it.',
+    keyPoints: [
+      'Retry storm multiplies load across layers',
+      'Exponential backoff with jitter',
+      'Retry budget',
+      'Retry at one layer only',
+      'Only idempotent operations',
+      'Circuit breaker with half-open state',
+    ],
+    followUp:
+      'How do you find every place in your stack that currently retries a call to the payments-api?',
+    kbLinks: [
+      { path: '/knowledge/sre', label: 'SRE' },
+      { path: '/knowledge/service-mesh', label: 'Service Mesh' },
+    ],
+  },
+  {
+    id: 'sd-030',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Where do you put rate limiting, which algorithm do you use, and how do you do it across many instances?',
+    answer:
+      'Layers: the edge / WAF limits per IP (crude, protects everything); the API gateway or ingress limits per API key or user; the service limits per tenant or per expensive operation; and outbound limits keep you under a third party\'s quota. Algorithms: token bucket (tokens refill at rate R up to burst B, each request takes one; allows bursts with a smooth average, the most common); leaky bucket (constant outflow, smooths bursts); fixed window (count per minute, simple, but allows 2x bursts at window edges); sliding window (fixes the edge problem with a bit more state). Distributed: a shared counter in Redis (atomic `INCR` with expiry, or a Lua script for token bucket), or local limits per instance (limit / N instances), which is approximate but has no dependency. Return 429 with `Retry-After`. Production struggles: the Redis limiter becomes a dependency on the hot path, so decide whether it fails open or closed; per-IP limits punish users behind a shared NAT or corporate proxy; and local limits drift when the instance count changes with autoscaling.',
+    keyPoints: [
+      'Edge per IP, gateway per API key, service per tenant',
+      'Token bucket allows bursts',
+      'Fixed window edge burst problem',
+      'Sliding window',
+      'Shared counter in Redis vs local per instance',
+      '429 with Retry-After, fail open or closed',
+    ],
+    followUp:
+      'Your Redis-backed rate limiter goes down. Should requests be allowed or rejected?',
+    kbLinks: [
+      { path: '/knowledge/sre', label: 'SRE' },
+      { path: '/knowledge/request-flow', label: 'Request Flow' },
+    ],
+  },
+  {
+    id: 'sd-031',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Your public API gets a sudden 10x traffic spike. What breaks, in order, and what is the difference between load shedding, rate limiting and autoscaling?',
+    answer:
+      'What breaks, roughly in order: pods saturate CPU, latency rises, connection pools exhaust, DB connections max out, requests time out, retries add more load, and errors cascade to dependent services. Rate limiting gives per-client fairness ("you have used your quota"). Load shedding protects the service as a whole regardless of who is asking: reject early (503) when concurrency, queue time or CPU passes a threshold so the requests you do accept still finish in time, and shed low-priority traffic (background sync, analytics) before checkout. Autoscaling adds capacity but takes minutes (HPA sync, node provisioning, image pull, warmup); shedding covers the gap, and without it the service can collapse before new capacity arrives. Without shedding you get goodput collapse: servers are 100% busy but every response arrives after the client already gave up. What you want in place: CDN absorbing cacheable traffic, WAF and per-IP limits for bots, per-key rate limits, HPA on a leading metric (RPS or concurrency) with headroom, Karpenter for fast nodes, queues for non-urgent work, a DB connection pooler and graceful degradation (turn off recommendations, serve cached results).',
+    keyPoints: [
+      'Cascade: CPU, latency, pools, DB connections, retries',
+      'Rate limiting is per-client fairness',
+      'Load shedding protects the whole service',
+      'Autoscaling takes minutes',
+      'Goodput collapse',
+      'Graceful degradation, shed low priority first',
+    ],
+    followUp:
+      'How would you decide which endpoints get shed first, and where does that decision live?',
+    kbLinks: [
+      { path: '/knowledge/autoscaling', label: 'Autoscaling' },
+      { path: '/knowledge/sre', label: 'SRE' },
+    ],
+  },
+
+  // Full design scenarios
+  {
+    id: 'sd-032',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Design the backend for a global e-commerce checkout with users in the US, EU and APAC.',
+    answer:
+      'Requirements first: checkout must never double-charge or lose an order, catalog browsing must be fast everywhere, EU personal data stays in the EU. Routing: CDN plus Route 53 latency routing (or Global Accelerator) to the nearest region, and after login the user\'s home region for personal data. Data per type: the catalog has a single writer replicated read-only to all regions and is heavily cached at the CDN; the cart is regional and can tolerate merges; orders and payments are strongly consistent in the user\'s home region, with an idempotency key per checkout attempt passed to the payment provider. Async: `OrderPlaced` via a transactional outbox to Kafka or SNS + SQS, consumed by inventory, email and fulfillment; consumers are idempotent and DLQs alert. Inventory is reserved at checkout with a TTL, with a saga that releases it if payment fails. Failure modes: a region outage mid-checkout means failing over the orders DB with RPO above zero, so reconcile against the payment provider using idempotency keys; a flash sale on one item needs queued purchases, capped concurrency and shedding; a slow payment provider needs timeouts, a circuit breaker and a "we will email you" path.',
+    keyPoints: [
+      'Idempotency key per checkout attempt',
+      'Data model per type: catalog, cart, orders',
+      'Home region for personal data, residency',
+      'Transactional outbox and idempotent consumers',
+      'Inventory reservation with saga compensation',
+      'Reconcile with payment provider after failover',
+      'Flash sale: queue, cap concurrency, shed',
+    ],
+    followUp:
+      'The payments-api region fails mid-checkout. How do you guarantee no customer was charged twice?',
+    kbLinks: [
+      { path: '/knowledge/multi-region', label: 'Multi-Region' },
+      { path: '/knowledge/database-scaling', label: 'Database Scaling' },
+    ],
+  },
+  {
+    id: 'sd-033',
+    category: 'system-design',
+    level: 'senior',
+    question:
+      'Design a notification system that sends 50 million push, email and SMS messages per day.',
+    answer:
+      'Estimate: about 600 per second on average, with big spikes from campaigns, so it is bursty and queue-based by design. The API accepts a request, validates it, checks user preferences and opt-outs, and enqueues per channel, with separate queues so a slow SMS provider cannot block push. Workers per channel call the providers (APNs, FCM, an email provider, an SMS provider) with per-provider rate limits and retries with backoff and jitter. Priority queues keep password resets and 2FA codes from waiting behind a marketing blast. Dedup and idempotency keys stop retries from sending twice. A DLQ plus per-notification status tracking (sent, delivered, failed, bounced) closes the loop, and workers autoscale on queue depth or age (KEDA). What breaks in production: a provider outage (fail over to a second provider); provider rate limits throttling you mid-campaign; a backlog making 2FA codes arrive after they expire, so alert on age of oldest message per priority, not just depth; duplicate sends after worker restarts; and email deliverability damage from sending too fast or to bounced addresses.',
+    keyPoints: [
+      'Queue-based, bursty campaigns',
+      'Separate queue per channel',
+      'Priority queue for 2FA and password reset',
+      'Per-provider rate limits and backoff',
+      'Dedup with idempotency keys',
+      'Alert on age of oldest message',
+      'Fail over to a second provider',
+    ],
+    followUp:
+      'A marketing campaign of 20 million emails starts and 2FA codes are delayed. What do you change?',
+    kbLinks: [
+      { path: '/knowledge/autoscaling', label: 'Autoscaling' },
+      { path: '/knowledge/observability', label: 'Observability' },
+    ],
+  },
+  {
+    id: 'sd-034',
+    category: 'system-design',
+    level: 'mid',
+    question:
+      'Design a URL shortener for 100 million new links and 10 billion redirects per month.',
+    answer:
+      'Estimate: 100M writes per month is about 40 per second; 10B redirects per month is about 4,000 per second on average, so plan for roughly 20,000 per second at peak; read:write is 100:1; storage is about 100M x 500 bytes x 5 years, roughly 3 TB. Write path: API -> generate an ID (a counter range allocated per instance and base62-encoded, or random with a collision check) -> store in DynamoDB or Postgres. Read path: CDN / edge -> redirect service -> Redis for hot links -> DB. Return 301 (cached by browsers, so you lose click analytics and cannot change the target) or 302 (every click reaches you). Analytics: never write a row per click synchronously; publish click events to Kafka or Kinesis and aggregate. What breaks in production: a viral link becomes a hot key (edge caching and a local in-process cache absorb it); abuse such as spam and phishing links (rate limits per account, URL scanning, takedown tooling); ID generation becoming a bottleneck or a collision source; and a cache outage pushing the full redirect load onto the DB.',
+    keyPoints: [
+      'Capacity estimate: writes, reads, storage',
+      'ID generation: counter ranges, base62',
+      'Read path: CDN, Redis cache, DB',
+      '301 vs 302 trade-off',
+      'Click analytics via async stream',
+      'Viral link hot key, abuse controls',
+    ],
+    followUp:
+      'How would you make this multi-region, and is it worth it for this product?',
+    kbLinks: [
+      { path: '/knowledge/database-scaling', label: 'Database Scaling' },
+      { path: '/knowledge/request-flow', label: 'Request Flow' },
     ],
   },
 ];

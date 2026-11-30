@@ -4,7 +4,7 @@ metadata:
   name: devops-platform-pocketbase
   namespace: argocd
 spec:
-  project: default
+  project: devops-platform
   source:
     repoURL: https://github.com/Lieltavorxyz/devops-platform
     targetRevision: main

@@ -7,9 +7,10 @@ metadata:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
     traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+    traefik.ingress.kubernetes.io/router.middlewares: devops-platform-pocketbase-ratelimit@kubernetescrd
 spec:
   rules:
-    - host: api.devops.lieltavor.com
+    - host: api.devops.ltavor.com
       http:
         paths:
           - path: /
@@ -21,5 +22,5 @@ spec:
                   number: 8090
   tls:
     - hosts:
-        - api.devops.lieltavor.com
+        - api.devops.ltavor.com
       secretName: pocketbase-tls

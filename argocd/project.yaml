@@ -1,0 +1,26 @@
+# Scopes the PocketBase Application: one repo, one namespace, no
+# cluster-scoped objects except the Namespace itself.
+# Apply once by hand before the Application: kubectl apply -f argocd/project.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: devops-platform
+  namespace: argocd
+spec:
+  description: devops-platform backend (PocketBase)
+  sourceRepos:
+    - https://github.com/Lieltavorxyz/devops-platform
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: devops-platform
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - { group: "", kind: PersistentVolumeClaim }
+    - { group: "", kind: Service }
+    - { group: "", kind: ConfigMap }
+    - { group: apps, kind: Deployment }
+    - { group: networking.k8s.io, kind: Ingress }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: traefik.io, kind: Middleware }

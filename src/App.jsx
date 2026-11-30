@@ -1,10 +1,12 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
+import { lazyWithReload } from './shared/utils/lazyWithReload'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import TopBar from './shared/components/TopBar'
+import NotFound from './shared/components/NotFound'
 
-const KnowledgeApp = lazy(() => import('@knowledge/App'))
-const QuizApp = lazy(() => import('@quiz/App'))
-const InterviewApp = lazy(() => import('@interview/App'))
+const KnowledgeApp = lazyWithReload(() => import('@knowledge/App'))
+const QuizApp = lazyWithReload(() => import('@quiz/App'))
+const InterviewApp = lazyWithReload(() => import('@interview/App'))
 
 function LoadingScreen() {
   return (
@@ -33,7 +35,7 @@ export default function App() {
           <Route path="/knowledge/*" element={<KnowledgeApp />} />
           <Route path="/quiz/*" element={<QuizApp />} />
           <Route path="/interview/*" element={<InterviewApp />} />
-          <Route path="*" element={<Navigate to="/knowledge" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

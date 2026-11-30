@@ -1,0 +1,30 @@
+# Per-client-IP rate limit in front of PocketBase. Generous for a human
+# using the quiz, tight enough to stop a script flooding the leaderboard.
+# It keys on the TCP source address, so Traefik must see real client IPs:
+# see k8s/cluster/traefik-helmchartconfig.yaml (externalTrafficPolicy: Local).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: pocketbase-ratelimit
+  namespace: devops-platform
+spec:
+  rateLimit:
+    average: 5
+    period: 1s
+    burst: 20
+    sourceCriterion:
+      ipStrategy:
+        depth: 0
+---
+# Deny-all for admin paths (used by ingress-admin.yaml). Loopback can never
+# be the source of a request arriving through Traefik.
+# Traefik v3 name; on Traefik v2 the field is `ipWhiteList`.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: pocketbase-deny-public
+  namespace: devops-platform
+spec:
+  ipAllowList:
+    sourceRange:
+      - 127.0.0.1/32
