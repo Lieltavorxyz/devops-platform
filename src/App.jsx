@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import TopBar from './shared/components/TopBar'
+import NotFound from './shared/components/NotFound'
 
 const KnowledgeApp = lazy(() => import('@knowledge/App'))
 const QuizApp = lazy(() => import('@quiz/App'))
@@ -33,7 +34,7 @@ export default function App() {
           <Route path="/knowledge/*" element={<KnowledgeApp />} />
           <Route path="/quiz/*" element={<QuizApp />} />
           <Route path="/interview/*" element={<InterviewApp />} />
-          <Route path="*" element={<Navigate to="/knowledge" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

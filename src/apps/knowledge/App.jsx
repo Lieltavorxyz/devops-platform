@@ -1,44 +1,45 @@
 import { Routes, Route, NavLink, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   Home as HomeIcon, Layers, FolderTree, Ship, Layout, Package, Cpu,
   GitPullRequest, GitMerge, Network, Cloud, Shield,
   ArrowRightLeft, Microscope, KeyRound, BarChart2,
   Workflow, Box, TrendingDown, AlertTriangle, Target,
   Terminal, Globe, Search,
-  Globe2, Database, Wifi, TrendingUp, Bug,
+  Globe2, Database, Wifi, TrendingUp, Bug, Boxes,
 } from 'lucide-react';
 import { URLS } from '../../config';
 import './styles/index.css';
 import Home from './pages/Home';
-import Terraform from './pages/Terraform';
-import Terragrunt from './pages/Terragrunt';
-import K8sCore from './pages/K8sCore';
-import K8sPatterns from './pages/K8sPatterns';
-import ArgoCD from './pages/ArgoCD';
-import ArgoRollouts from './pages/ArgoRollouts';
-import AwsNetworking from './pages/AwsNetworking';
-import AwsEks from './pages/AwsEks';
-import AwsIam from './pages/AwsIam';
-import Helm from './pages/Helm';
-import Karpenter from './pages/Karpenter';
-import Observability from './pages/Observability';
-import CiCd from './pages/CiCd';
-import Docker from './pages/Docker';
-import Cost from './pages/Cost';
-import Incident from './pages/Incident';
-import Sre from './pages/Sre';
-import Linux from './pages/Linux';
-import Networking from './pages/Networking';
-import RequestFlow from './pages/RequestFlow';
-import EksInternals from './pages/EksInternals';
-import Secrets from './pages/Secrets';
-import MultiRegion from './pages/MultiRegion';
-import ServiceMesh from './pages/ServiceMesh';
-import DatabaseScaling from './pages/DatabaseScaling';
-import AdvancedNetworking from './pages/AdvancedNetworking';
-import AutoscalingDeepDive from './pages/AutoscalingDeepDive';
-import K8sFailureModes from './pages/K8sFailureModes';
+const Terraform = lazy(() => import('./pages/Terraform'));
+const Terragrunt = lazy(() => import('./pages/Terragrunt'));
+const K8sCore = lazy(() => import('./pages/K8sCore'));
+const K8sPatterns = lazy(() => import('./pages/K8sPatterns'));
+const ArgoCD = lazy(() => import('./pages/ArgoCD'));
+const ArgoRollouts = lazy(() => import('./pages/ArgoRollouts'));
+const AwsNetworking = lazy(() => import('./pages/AwsNetworking'));
+const AwsEks = lazy(() => import('./pages/AwsEks'));
+const AwsIam = lazy(() => import('./pages/AwsIam'));
+const Helm = lazy(() => import('./pages/Helm'));
+const Karpenter = lazy(() => import('./pages/Karpenter'));
+const Observability = lazy(() => import('./pages/Observability'));
+const CiCd = lazy(() => import('./pages/CiCd'));
+const Docker = lazy(() => import('./pages/Docker'));
+const Cost = lazy(() => import('./pages/Cost'));
+const Incident = lazy(() => import('./pages/Incident'));
+const Sre = lazy(() => import('./pages/Sre'));
+const Linux = lazy(() => import('./pages/Linux'));
+const Networking = lazy(() => import('./pages/Networking'));
+const RequestFlow = lazy(() => import('./pages/RequestFlow'));
+const EksInternals = lazy(() => import('./pages/EksInternals'));
+const Secrets = lazy(() => import('./pages/Secrets'));
+const MultiRegion = lazy(() => import('./pages/MultiRegion'));
+const ServiceMesh = lazy(() => import('./pages/ServiceMesh'));
+const DatabaseScaling = lazy(() => import('./pages/DatabaseScaling'));
+const AdvancedNetworking = lazy(() => import('./pages/AdvancedNetworking'));
+const AutoscalingDeepDive = lazy(() => import('./pages/AutoscalingDeepDive'));
+const K8sFailureModes = lazy(() => import('./pages/K8sFailureModes'));
+const SystemDesign = lazy(() => import('./pages/SystemDesign'));
 
 const NAV = [
   { group: 'Overview', items: [
@@ -93,6 +94,7 @@ const NAV = [
     { path: '/knowledge/advanced-networking', label: 'Advanced Networking',  Icon: Wifi },
     { path: '/knowledge/multi-region',        label: 'Multi-Region Arch',    Icon: Globe2 },
     { path: '/knowledge/database-scaling',    label: 'Database Scaling',     Icon: Database },
+    { path: '/knowledge/system-design',       label: 'System Design',        Icon: Boxes },
   ]},
 ];
 
@@ -154,6 +156,15 @@ function Sidebar({ isOpen, onClose }) {
   );
 }
 
+function KbNotFound() {
+  return (
+    <div style={{ padding: '40px', color: 'var(--text-3)' }}>
+      <h1 style={{ color: 'var(--text)', fontSize: '20px', marginBottom: '8px' }}>Page not found</h1>
+      <p>This topic does not exist. <NavLink to="/knowledge">Back to the Knowledge Base</NavLink></p>
+    </div>
+  );
+}
+
 function AppInner() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
@@ -167,6 +178,7 @@ function AppInner() {
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <main id="main">
         <div key={location.pathname} className="page-content">
+          <Suspense fallback={<div style={{ padding: '40px', color: 'var(--text-3)' }}>Loading...</div>}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="terraform" element={<Terraform />} />
@@ -197,8 +209,10 @@ function AppInner() {
             <Route path="advanced-networking" element={<AdvancedNetworking />} />
             <Route path="autoscaling" element={<AutoscalingDeepDive />} />
             <Route path="k8s-failures" element={<K8sFailureModes />} />
-            <Route path="*" element={<div style={{ padding: '40px', color: 'var(--text-3)' }}>Section coming soon</div>} />
+            <Route path="system-design" element={<SystemDesign />} />
+            <Route path="*" element={<KbNotFound />} />
           </Routes>
+          </Suspense>
         </div>
       </main>
     </>

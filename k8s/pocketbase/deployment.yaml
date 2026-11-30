@@ -5,6 +5,11 @@ metadata:
   namespace: devops-platform
 spec:
   replicas: 1
+  # SQLite on a node-local RWO volume: never run two PocketBase processes
+  # against the same database. Recreate stops the old pod before starting
+  # the new one (a few seconds of downtime on deploy).
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: pocketbase
@@ -13,34 +18,119 @@ spec:
       labels:
         app: pocketbase
     spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # PocketBase publishes no official image. Fetch the official release
+        # binary and refuse to start unless its sha256 matches the value pinned
+        # here (from the release's checksums.txt). Bumping the version means
+        # updating PB_VERSION and both checksums in the same commit.
+        - name: fetch-pocketbase
+          image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          env:
+            - name: PB_VERSION
+              value: "0.40.6"
+            - name: PB_SHA256_AMD64
+              value: "0e1f609158ed945f809f8a02ae012aa0427129c66ebb63c1aee76f2c0309373f"
+            - name: PB_SHA256_ARM64
+              value: "d22c66ceb67ca92b7d767f36d826e848a276bcfa3c197ead20bf87c42208984f"
+          command: ["/bin/sh", "-euc"]
+          args:
+            - |
+              case "$(uname -m)" in
+                x86_64)  arch=amd64; sum="$PB_SHA256_AMD64" ;;
+                aarch64) arch=arm64; sum="$PB_SHA256_ARM64" ;;
+                *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
+              esac
+              zip="/tmp/pocketbase_${PB_VERSION}_linux_${arch}.zip"
+              wget -q -O "$zip" "https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_${arch}.zip"
+              echo "${sum}  ${zip}" | sha256sum -c -
+              unzip -o "$zip" pocketbase -d /opt/pb
+              chmod 0555 /opt/pb/pocketbase
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits:   { cpu: 200m, memory: 64Mi }
+          volumeMounts:
+            - { name: bin, mountPath: /opt/pb }
+            - { name: tmp, mountPath: /tmp }
+        # local-path volumes are hostPath-backed, so fsGroup is not applied.
+        # Hand the data directory to the non-root user. Only CHOWN is granted.
+        - name: fix-data-ownership
+          image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          command: ["/bin/sh", "-euc", "chown -R 10001:10001 /pb_data"]
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN"]
+          resources:
+            requests: { cpu: 10m, memory: 8Mi }
+            limits:   { cpu: 100m, memory: 32Mi }
+          volumeMounts:
+            - { name: data, mountPath: /pb_data }
       containers:
         - name: pocketbase
-          image: ghcr.io/muchobien/pocketbase:0.22.4
+          image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          command:
+            - /opt/pb/pocketbase
+            - serve
+            - --http=0.0.0.0:8090
+            - --dir=/pb_data
+            - --hooksDir=/pb_hooks
+            - --migrationsDir=/pb_migrations
           ports:
             - containerPort: 8090
-          volumeMounts:
-            - name: data
-              mountPath: /pb/pb_data
-          livenessProbe:
-            httpGet:
-              path: /api/health
-              port: 8090
-            initialDelaySeconds: 10
-            periodSeconds: 30
+              name: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
           readinessProbe:
-            httpGet:
-              path: /api/health
-              port: 8090
-            initialDelaySeconds: 5
+            httpGet: { path: /api/health, port: http }
             periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 30
+            failureThreshold: 3
           resources:
-            requests:
-              memory: "64Mi"
-              cpu: "50m"
-            limits:
-              memory: "256Mi"
-              cpu: "200m"
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { cpu: 200m, memory: 256Mi }
+          volumeMounts:
+            - { name: data,       mountPath: /pb_data }
+            - { name: bin,        mountPath: /opt/pb, readOnly: true }
+            - { name: hooks,      mountPath: /pb_hooks, readOnly: true }
+            - { name: migrations, mountPath: /pb_migrations, readOnly: true }
+            - { name: tmp,        mountPath: /tmp }
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: pocketbase-data
+        - name: bin
+          emptyDir: { sizeLimit: 128Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: hooks
+          configMap:
+            name: pocketbase-hooks
+        - name: migrations
+          configMap:
+            name: pocketbase-migrations

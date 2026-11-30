@@ -11,20 +11,9 @@ export default {
         sans: ['Inter', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
       },
-      colors: {
-        // Zinc dark surfaces — matches UI-UX research
-        base: '#09090b',
-        surface: {
-          1: '#111113',
-          2: '#1a1a1d',
-          3: '#252528',
-        },
-        // Difficulty
-        easy:   { DEFAULT: '#4ade80', dim: 'rgba(74,222,128,0.12)' },
-        normal: { DEFAULT: '#60a5fa', dim: 'rgba(96,165,250,0.12)' },
-        hard:   { DEFAULT: '#f97316', dim: 'rgba(249,115,22,0.12)' },
-        expert: { DEFAULT: '#e879f9', dim: 'rgba(232,121,249,0.12)' },
-      },
+      // Colors come from the CSS tokens in src/shared/styles/tokens.css
+      // (the single source of truth). Use var(--...) rather than duplicating
+      // the palette here.
       fontSize: {
         '2xs': ['11px', { lineHeight: '1.3' }],
         xs:    ['12px', { lineHeight: '1.4' }],

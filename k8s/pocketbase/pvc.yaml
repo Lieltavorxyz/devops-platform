@@ -3,6 +3,10 @@ kind: PersistentVolumeClaim
 metadata:
   name: pocketbase-data
   namespace: devops-platform
+  annotations:
+    # The Application syncs with prune: true. Never let a manifest change
+    # (rename, removal) delete the database volume.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes:
     - ReadWriteOnce

@@ -22,7 +22,7 @@
       "@shared/*":       ["src/shared/*"],
       "@knowledge/*":    ["src/apps/knowledge/*"],
       "@quiz/*":         ["src/apps/quiz/*"],
-      "@architecture/*": ["src/apps/architecture/*"]
+      "@interview/*":    ["src/apps/interview/*"]
     }
   },
   "include": ["src"],

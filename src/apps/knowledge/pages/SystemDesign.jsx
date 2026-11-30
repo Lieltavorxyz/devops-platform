@@ -1,18 +1,19 @@
 import Accordion from '../components/Accordion';
 import HighlightBox from '../components/HighlightBox';
+import { FolderTree, Target, MessageSquare } from 'lucide-react';
 
 export default function SystemDesign() {
   return (
     <div>
       <div className="page-header">
-        <div className="tool-badge">{'\uD83D\uDCCB'} Interview Prep</div>
+        <div className="tool-badge">Interview Prep</div>
         <h1>System Design Framework</h1>
         <p>How to approach, structure, and communicate system design answers — for senior DevOps and platform engineering interviews.</p>
       </div>
 
       <HighlightBox type="tip">Interview context: High-scale environments with many teams, likely multi-cluster or multi-account AWS, strong cost-awareness culture. Every design decision should be explainable in terms of scale, team autonomy, and blast radius isolation.</HighlightBox>
 
-      <Accordion title="The Framework (use for every question)" icon={'\uD83D\uDDC2\uFE0F'} defaultOpen={true}>
+      <Accordion title="The Framework (use for every question)" icon={FolderTree} defaultOpen={true}>
         <ul className="item-list">
           <li>
             <span className="bullet">{'\u2192'}</span>
@@ -41,7 +42,7 @@ export default function SystemDesign() {
         </ul>
       </Accordion>
 
-      <Accordion title="Likely Interview Topics" icon={'\uD83C\uDFAF'}>
+      <Accordion title="Likely Interview Topics" icon={Target}>
         <ul className="item-list">
           <li>
             <span className="bullet">{'\u2192'}</span>
@@ -66,7 +67,7 @@ export default function SystemDesign() {
         </ul>
       </Accordion>
 
-      <Accordion title="Honest Answer Templates" icon={'\uD83D\uDCAC'}>
+      <Accordion title="Honest Answer Templates" icon={MessageSquare}>
         <p style={{fontSize:13, color:'var(--muted)', marginBottom:12}}>
           For things you used but didn't design:
         </p>

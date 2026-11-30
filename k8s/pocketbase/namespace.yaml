@@ -2,3 +2,13 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: devops-platform
+  annotations:
+    # Deleting the namespace would delete the PVC inside it.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    # baseline is enforced because the chown init container needs root +
+    # CHOWN (local-path volumes ignore fsGroup). Everything else already meets
+    # restricted; warn/audit flag any regression.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

@@ -132,27 +132,27 @@ export function useInterviewSession() {
     return entry;
   }, []);
 
+  // Side effects (history write, storage clear) stay outside the state
+  // updater: StrictMode runs updaters twice in dev, which used to record
+  // every finished session twice.
   const next = useCallback(() => {
-    let finishedEntry = null;
-    setSession((prev) => {
-      if (!prev) return prev;
-      if (prev.index + 1 >= prev.queue.length) {
-        // Last question → finish
-        finishedEntry = {
-          id: `session_${prev.startedAt}`,
-          startedAt: prev.startedAt,
-          finishedAt: Date.now(),
-          queue: prev.queue,
-          ratings: prev.ratings,
-        };
-        pushHistoryEntry(finishedEntry);
-        clearSessionStorage();
-        return null;
-      }
-      return { ...prev, index: prev.index + 1 };
-    });
-    return finishedEntry;
-  }, []);
+    if (!session) return null;
+    if (session.index + 1 >= session.queue.length) {
+      const entry = {
+        id: `session_${session.startedAt}`,
+        startedAt: session.startedAt,
+        finishedAt: Date.now(),
+        queue: session.queue,
+        ratings: session.ratings,
+      };
+      pushHistoryEntry(entry);
+      clearSessionStorage();
+      setSession(null);
+      return entry;
+    }
+    setSession({ ...session, index: session.index + 1 });
+    return null;
+  }, [session]);
 
   const restart = useCallback(() => {
     clearSessionStorage();

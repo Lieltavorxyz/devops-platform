@@ -1,0 +1,17 @@
+# Cloudflare Pages response headers. Vite copies public/ into dist/ as-is.
+# https://developers.cloudflare.com/pages/configuration/headers/
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.devops.ltavor.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cache-Control: no-cache
+
+# Hashed build output never changes under the same name. Cloudflare joins
+# values when several rules match, so detach the no-cache from /* first.
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
