@@ -1,5 +1,7 @@
 # Developer Agent — DevOps Platform
 
+> **Note (2026-11-30):** the Architecture app and `@excalidraw/excalidraw` were removed. Ignore the Excalidraw / architecture-app sections below; they describe the original Phase 0 build.
+
 **Model strategy:**
 - **Opus** — all React/JSX/CSS code, backend logic, data schemas, full implementations
 - **Sonnet** — code review, architecture decisions, planning
@@ -94,7 +96,7 @@ Collections schema:
 useScores hook pattern:
 ```js
 // src/shared/hooks/useScores.js
-const PB_URL = import.meta.env.VITE_PB_URL || 'http://localhost:8090'
+const PB_URL = import.meta.env.VITE_POCKETBASE_URL || 'http://localhost:8090'
 
 export function useScores() {
   const submit = async ({ difficulty, score, total }) => {

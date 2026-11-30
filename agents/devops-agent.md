@@ -184,11 +184,11 @@ Config:
 - Build output: `dist`
 - Root: `/`
 - Node version: `20`
-- Environment vars: `VITE_PB_URL=https://pb.devops.lieltavor.com`
+- Environment vars: `VITE_POCKETBASE_URL=https://api.devops.ltavor.com`
 
 DNS setup:
-- `devops.lieltavor.com` → Cloudflare Pages CNAME
-- `pb.devops.lieltavor.com` → Hetzner VPS IP (PocketBase)
+- `devops.ltavor.com` → Cloudflare Pages CNAME
+- `api.devops.ltavor.com` → Hetzner k3s node IP (Traefik → PocketBase)
 
 ### Skill: update-kanban
 **Triggered when:** Any task completes
@@ -228,8 +228,8 @@ Always:
                                  [platform]         [pocketbase]
                                  (nginx:80)         (pb:8090)
 
-[Cloudflare Pages] ─serves─▶ frontend (devops.lieltavor.com)
-                              VITE_PB_URL → pb.devops.lieltavor.com
+[Cloudflare Pages] ─serves─▶ frontend (devops.ltavor.com)
+                              VITE_POCKETBASE_URL → api.devops.ltavor.com
 ```
 
 ## Never

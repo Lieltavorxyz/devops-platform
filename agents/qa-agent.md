@@ -1,5 +1,7 @@
 # QA Agent — DevOps Platform
 
+> **Note (2026-11-30):** the Architecture app and `@excalidraw/excalidraw` were removed. Ignore the Excalidraw / architecture-app sections below; they describe the original Phase 0 build.
+
 **Model strategy:**
 - **Sonnet** — QA review passes, writing test cases, accessibility audits
 - **Haiku** — updating this agent file, checklist generation
