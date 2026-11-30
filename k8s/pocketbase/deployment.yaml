@@ -92,6 +92,9 @@ spec:
             - --dir=/pb_data
             - --hooksDir=/pb_hooks
             - --migrationsDir=/pb_migrations
+            # Schema lives in Git. Without this, editing a collection in the
+            # admin UI tries to write a migration into the read-only mount.
+            - --automigrate=false
           ports:
             - containerPort: 8090
               name: http

@@ -1,5 +1,6 @@
 import { Routes, Route, NavLink, useLocation } from 'react-router-dom';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { lazyWithReload } from '../../shared/utils/lazyWithReload';
 import {
   Home as HomeIcon, Layers, FolderTree, Ship, Layout, Package, Cpu,
   GitPullRequest, GitMerge, Network, Cloud, Shield,
@@ -11,35 +12,35 @@ import {
 import { URLS } from '../../config';
 import './styles/index.css';
 import Home from './pages/Home';
-const Terraform = lazy(() => import('./pages/Terraform'));
-const Terragrunt = lazy(() => import('./pages/Terragrunt'));
-const K8sCore = lazy(() => import('./pages/K8sCore'));
-const K8sPatterns = lazy(() => import('./pages/K8sPatterns'));
-const ArgoCD = lazy(() => import('./pages/ArgoCD'));
-const ArgoRollouts = lazy(() => import('./pages/ArgoRollouts'));
-const AwsNetworking = lazy(() => import('./pages/AwsNetworking'));
-const AwsEks = lazy(() => import('./pages/AwsEks'));
-const AwsIam = lazy(() => import('./pages/AwsIam'));
-const Helm = lazy(() => import('./pages/Helm'));
-const Karpenter = lazy(() => import('./pages/Karpenter'));
-const Observability = lazy(() => import('./pages/Observability'));
-const CiCd = lazy(() => import('./pages/CiCd'));
-const Docker = lazy(() => import('./pages/Docker'));
-const Cost = lazy(() => import('./pages/Cost'));
-const Incident = lazy(() => import('./pages/Incident'));
-const Sre = lazy(() => import('./pages/Sre'));
-const Linux = lazy(() => import('./pages/Linux'));
-const Networking = lazy(() => import('./pages/Networking'));
-const RequestFlow = lazy(() => import('./pages/RequestFlow'));
-const EksInternals = lazy(() => import('./pages/EksInternals'));
-const Secrets = lazy(() => import('./pages/Secrets'));
-const MultiRegion = lazy(() => import('./pages/MultiRegion'));
-const ServiceMesh = lazy(() => import('./pages/ServiceMesh'));
-const DatabaseScaling = lazy(() => import('./pages/DatabaseScaling'));
-const AdvancedNetworking = lazy(() => import('./pages/AdvancedNetworking'));
-const AutoscalingDeepDive = lazy(() => import('./pages/AutoscalingDeepDive'));
-const K8sFailureModes = lazy(() => import('./pages/K8sFailureModes'));
-const SystemDesign = lazy(() => import('./pages/SystemDesign'));
+const Terraform = lazyWithReload(() => import('./pages/Terraform'));
+const Terragrunt = lazyWithReload(() => import('./pages/Terragrunt'));
+const K8sCore = lazyWithReload(() => import('./pages/K8sCore'));
+const K8sPatterns = lazyWithReload(() => import('./pages/K8sPatterns'));
+const ArgoCD = lazyWithReload(() => import('./pages/ArgoCD'));
+const ArgoRollouts = lazyWithReload(() => import('./pages/ArgoRollouts'));
+const AwsNetworking = lazyWithReload(() => import('./pages/AwsNetworking'));
+const AwsEks = lazyWithReload(() => import('./pages/AwsEks'));
+const AwsIam = lazyWithReload(() => import('./pages/AwsIam'));
+const Helm = lazyWithReload(() => import('./pages/Helm'));
+const Karpenter = lazyWithReload(() => import('./pages/Karpenter'));
+const Observability = lazyWithReload(() => import('./pages/Observability'));
+const CiCd = lazyWithReload(() => import('./pages/CiCd'));
+const Docker = lazyWithReload(() => import('./pages/Docker'));
+const Cost = lazyWithReload(() => import('./pages/Cost'));
+const Incident = lazyWithReload(() => import('./pages/Incident'));
+const Sre = lazyWithReload(() => import('./pages/Sre'));
+const Linux = lazyWithReload(() => import('./pages/Linux'));
+const Networking = lazyWithReload(() => import('./pages/Networking'));
+const RequestFlow = lazyWithReload(() => import('./pages/RequestFlow'));
+const EksInternals = lazyWithReload(() => import('./pages/EksInternals'));
+const Secrets = lazyWithReload(() => import('./pages/Secrets'));
+const MultiRegion = lazyWithReload(() => import('./pages/MultiRegion'));
+const ServiceMesh = lazyWithReload(() => import('./pages/ServiceMesh'));
+const DatabaseScaling = lazyWithReload(() => import('./pages/DatabaseScaling'));
+const AdvancedNetworking = lazyWithReload(() => import('./pages/AdvancedNetworking'));
+const AutoscalingDeepDive = lazyWithReload(() => import('./pages/AutoscalingDeepDive'));
+const K8sFailureModes = lazyWithReload(() => import('./pages/K8sFailureModes'));
+const SystemDesign = lazyWithReload(() => import('./pages/SystemDesign'));
 
 const NAV = [
   { group: 'Overview', items: [

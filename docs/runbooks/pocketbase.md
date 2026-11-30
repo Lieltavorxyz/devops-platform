@@ -20,6 +20,12 @@ cluster. Public endpoint: `https://api.devops.ltavor.com`.
   cleans `nickname`). Both are mounted from hash-suffixed ConfigMaps, so editing
   them rolls the pod.
 - Traefik `Middleware` rate-limits per client IP. `NetworkPolicy` admits only Traefik.
+- The admin UI (`/_/`) and superuser auth are **not public**: `ingress-admin.yaml`
+  denies them at Traefik. Use the admin UI via
+  `kubectl -n devops-platform port-forward svc/pocketbase 8090:8090` and
+  `http://localhost:8090/_/`.
+- `--automigrate=false`: the schema is managed in Git (`pb_migrations/`), not by
+  editing collections in the admin UI. To change it, add a migration file.
 
 ## First rollout of this version (2026-11-30 change set)
 
@@ -28,7 +34,10 @@ to `/pb_data`, so **all earlier data lived in the container filesystem and was
 lost on every restart**. There is nothing on the PVC to migrate. Expect an
 empty leaderboard after this rollout.
 
-1. `kubectl apply -f argocd/project.yaml` (once; the Application now references it).
+1. Apply the two hand-managed objects once:
+   `kubectl apply -f argocd/project.yaml` (the Application references it) and
+   `kubectl apply -f k8s/cluster/traefik-helmchartconfig.yaml` (real client IPs
+   for the rate limit; k3s re-deploys Traefik).
 2. `kubectl apply -f argocd/pocketbase.yaml`, then let ArgoCD sync.
 3. Check the things that couldn't be verified from the repo:
    - **Traefik pod labels** match the NetworkPolicy:
@@ -37,14 +46,22 @@ empty leaderboard after this rollout.
    - **Middleware CRD group:** `kubectl get crd middlewares.traefik.io`. Older
      Traefik uses `traefik.containo.us`.
    - **Client IP reaches Traefik** (otherwise the rate limit treats everyone as
-     one client): check Traefik access logs for real client IPs. If you only see
-     node IPs, set `externalTrafficPolicy: Local` on the Traefik Service.
+     one client): `kubectl -n kube-system get svc traefik -o jsonpath='{.spec.externalTrafficPolicy}'`
+     prints `Local`, and Traefik access logs show real client IPs. If the host is
+     proxied by Cloudflare, see the note in `k8s/cluster/traefik-helmchartconfig.yaml`.
+   - **Traefik version:** `ingress-admin.yaml` uses the v3 `ipAllowList`
+     middleware (`ipWhiteList` on v2).
+   - **Admin is blocked:** `curl -s -o /dev/null -w '%{http_code}\n' https://api.devops.ltavor.com/_/` returns 403.
    - **DNS:** `dig +short api.devops.ltavor.com` resolves to the node.
    - **Init logs:** `kubectl -n devops-platform logs deploy/pocketbase -c fetch-pocketbase`
      shows `OK` from `sha256sum -c`.
-4. Create the superuser (v0.23+ has no default admin):
-   `kubectl -n devops-platform exec deploy/pocketbase -- /opt/pb/pocketbase superuser upsert <email> '<password>' --dir=/pb_data`
-   Use a password manager and never commit it.
+4. Create the superuser (v0.23+ has no default admin). Read the password inside
+   the container so it never lands in shell history or the exec arguments:
+   ```bash
+   kubectl -n devops-platform exec -it deploy/pocketbase -- \
+     sh -c 'read -rs P && /opt/pb/pocketbase superuser upsert you@example.com "$P" --dir=/pb_data'
+   ```
+   Keep the password in a password manager.
 5. Smoke test:
    ```bash
    curl -s https://api.devops.ltavor.com/api/health
@@ -57,6 +74,14 @@ empty leaderboard after this rollout.
      -H 'Content-Type: application/json' -d '{"category":"kubernetes","difficulty":"easy","score":9,"total":4}'
    ```
    Then delete the smoke record in the admin UI.
+
+## If the migration stops the pod
+
+`pb_migrations/1764460800_create_scores.js` replaces an empty pre-existing
+`scores` collection, but refuses to touch one that holds records (old 0.22
+schema). The pod then crash-loops with that message. Export the records from
+the admin UI (port-forward), delete the collection, restart the pod, and
+re-import if worth keeping.
 
 ## Backups (not yet enabled)
 

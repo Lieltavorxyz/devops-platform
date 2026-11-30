@@ -1,5 +1,7 @@
 # DevOps Agent — DevOps Platform
 
+> **Note (2026-11-30):** the Dockerfile, nginx.conf and docker-compose.yml were removed (production is Cloudflare Pages; security/cache headers live in `public/_headers`). PocketBase runs from `k8s/pocketbase/` (see `docs/runbooks/pocketbase.md`). Ignore the Docker/nginx/compose sections below; they describe the original Phase 0 plan.
+
 **Model strategy:**
 - **Opus** — writing Dockerfiles, nginx.conf, GitHub Actions YAML, ArgoCD ApplicationSets, k3s manifests
 - **Haiku** — git ops, branch management, updating CLAUDE.md kanban, scaffolding

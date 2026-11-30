@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { interviewQuestions } from '../data/questions';
 
 const SESSION_KEY = 'interview.session';
@@ -133,11 +133,16 @@ export function useInterviewSession() {
   }, []);
 
   // Side effects (history write, storage clear) stay outside the state
-  // updater: StrictMode runs updaters twice in dev, which used to record
-  // every finished session twice.
+  // updater: StrictMode runs updaters twice in dev. Both branches are
+  // idempotent per click, so a double press (Enter + click, key repeat)
+  // before React re-renders neither records the session twice nor skips a
+  // question, and the functional update keeps a just-typed answer.
+  const finishedRef = useRef(null);
   const next = useCallback(() => {
     if (!session) return null;
     if (session.index + 1 >= session.queue.length) {
+      if (finishedRef.current === session.startedAt) return null;
+      finishedRef.current = session.startedAt;
       const entry = {
         id: `session_${session.startedAt}`,
         startedAt: session.startedAt,
@@ -150,7 +155,12 @@ export function useInterviewSession() {
       setSession(null);
       return entry;
     }
-    setSession({ ...session, index: session.index + 1 });
+    const from = session.index;
+    setSession((prev) =>
+      prev && prev.startedAt === session.startedAt && prev.index === from
+        ? { ...prev, index: from + 1 }
+        : prev,
+    );
     return null;
   }, [session]);
 

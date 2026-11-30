@@ -1,0 +1,23 @@
+# Cluster-level setting for the Traefik that k3s bundles. Not synced by the
+# PocketBase Application (it lives in kube-system); apply once by hand:
+#   kubectl apply -f k8s/cluster/traefik-helmchartconfig.yaml
+#
+# externalTrafficPolicy: Local stops ServiceLB (klipper) from SNATing client
+# traffic, so Traefik sees real client IPs. The per-IP rate limit in
+# k8s/pocketbase/middleware.yaml depends on this. On a multi-node cluster,
+# Local only routes to nodes running a Traefik pod.
+#
+# If api.devops.ltavor.com is ever proxied through Cloudflare (orange cloud),
+# Traefik will see Cloudflare edge IPs instead: then trust Cloudflare's ranges
+# in Traefik's forwardedHeaders.trustedIPs and key the rate limit on
+# CF-Connecting-IP.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local

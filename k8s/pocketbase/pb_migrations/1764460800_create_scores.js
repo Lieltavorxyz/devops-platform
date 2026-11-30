@@ -3,11 +3,23 @@
 // does not exist yet. Keep `category` values in sync with
 // src/apps/quiz/data/quizData.js (a unit test checks this).
 migrate((app) => {
+  // A `scores` collection from the old 0.22 setup would have a different
+  // schema (free-text category, required score/pct that reject 0). An empty
+  // one is replaced; one holding records stops the migration loudly instead
+  // of silently keeping the old schema.
+  let existing = null;
   try {
-    app.findCollectionByNameOrId("scores");
-    return; // already there
+    existing = app.findCollectionByNameOrId("scores");
   } catch (_) {
-    // not found: create it
+    // not found: create it below
+  }
+  if (existing) {
+    if (app.countRecords("scores") > 0) {
+      throw new Error(
+        "scores collection already has records with the old schema; migrate it by hand (see docs/runbooks/pocketbase.md)",
+      );
+    }
+    app.delete(existing);
   }
 
   const collection = new Collection({

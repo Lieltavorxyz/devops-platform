@@ -231,7 +231,8 @@ AWS Global Accelerator, Google's load balancers.
   in seconds when a site withdraws its route, no DNS TTL to wait for.
 - **Cons:** "closest" is BGP path, not latency; routes can shift mid-connection
   (fine for UDP/DNS, needs care for long TCP connections).
-- **Not anycast:** CloudFront uses DNS-based routing to pick an edge
-  (Global Accelerator is the AWS anycast product).
+- **CloudFront:** picks an edge via DNS-based routing by default. Anycast static
+  IPs are an opt-in feature (for allow-listing or zero-rating). For anycast in
+  front of your own regional endpoints, AWS's product is Global Accelerator.
 
 </details>

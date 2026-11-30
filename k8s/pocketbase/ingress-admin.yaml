@@ -1,0 +1,39 @@
+# The admin dashboard and superuser auth are never served publicly.
+# This Ingress matches their paths (longer rules win in Traefik, so it takes
+# priority over ingress.yaml) and an allow-list no public client can match.
+# Use the admin UI via:
+#   kubectl -n devops-platform port-forward svc/pocketbase 8090:8090
+#   open http://localhost:8090/_/
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pocketbase-admin-blocked
+  namespace: devops-platform
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+    traefik.ingress.kubernetes.io/router.middlewares: devops-platform-pocketbase-deny-public@kubernetescrd
+spec:
+  rules:
+    - host: api.devops.ltavor.com
+      http:
+        paths:
+          - path: /_/
+            pathType: Prefix
+            backend:
+              service:
+                name: pocketbase
+                port:
+                  number: 8090
+          - path: /api/collections/_superusers
+            pathType: Prefix
+            backend:
+              service:
+                name: pocketbase
+                port:
+                  number: 8090
+  tls:
+    - hosts:
+        - api.devops.ltavor.com
+      secretName: pocketbase-tls

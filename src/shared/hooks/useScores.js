@@ -105,6 +105,12 @@ export function useScores() {
    * Fetch top scores. Falls back to localStorage when PocketBase unavailable.
    */
   const getLeaderboard = async (category, difficulty, limit = 10) => {
+    // category/difficulty come from URL params and are spliced into a
+    // PocketBase filter string: only allow plain slugs.
+    const SLUG = /^[a-z0-9-]{1,64}$/;
+    if (!SLUG.test(category) || !SLUG.test(difficulty)) {
+      return { items: [], source: 'local' };
+    }
     try {
       const filter = encodeURIComponent(`category="${category}"&&difficulty="${difficulty}"`);
       const url = `${PB_URL}/api/collections/scores/records?filter=${filter}&sort=-pct,-score&perPage=${limit}`;

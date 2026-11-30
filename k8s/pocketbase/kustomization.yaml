@@ -10,6 +10,7 @@ resources:
   - networkpolicy.yaml
   - middleware.yaml
   - ingress.yaml
+  - ingress-admin.yaml
 
 # Hash-suffixed ConfigMaps: changing a hook or migration rolls the pod.
 configMapGenerator:

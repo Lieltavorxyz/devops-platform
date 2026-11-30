@@ -218,3 +218,24 @@ If the current architecture stays:
 2. H4, M1, M2.
 3. M7, M8, M9, M10.
 4. Low items as cleanup PRs.
+
+---
+
+## PR #14 review round (devops-reviewer + /code-review), 2026-11-30
+
+| Finding | Source | Resolution |
+|---|---|---|
+| `tinyexec@1.4.0` in lockfile was 6 days old | devops-reviewer | Pinned to 1.3.1 (2026-09-03). All 69 changed lockfile entries re-checked: none published after 2026-11-16 |
+| sd-025 / study doc: "CloudFront is not anycast" | devops-reviewer | Corrected: DNS by default, anycast static IPs opt-in |
+| sd-003: "default NGINX upstream" closes before ALB 60 s | devops-reviewer | Corrected: NGINX default keepalive_timeout is 75 s |
+| Rate limit shared by all clients (SNAT / proxy IP) | both | `k8s/cluster/traefik-helmchartconfig.yaml` (externalTrafficPolicy: Local), applied by hand; Cloudflare-proxy case documented |
+| Admin UI and superuser auth public | devops-reviewer | `ingress-admin.yaml` denies `/_/` and `/api/collections/_superusers` at Traefik; admin via port-forward |
+| Automigrate writes into read-only mount | /code-review | `--automigrate=false` |
+| Migration silently kept an old `scores` collection | /code-review | Empty one replaced; one with records stops the migration with a clear error |
+| Double press on last interview question | /code-review | Idempotent `next()` + functional index update; 2 new tests |
+| Leaderboard filter injection via URL params (pre-existing) | /code-review | Slug validation before building the filter; 2 new tests |
+| Old tabs fail to load lazy chunks after a deploy | devops-reviewer | `lazyWithReload` reloads once |
+| Superuser password in shell history | devops-reviewer | Runbook reads it inside the container |
+| Stale Docker docs / "architecture practice" description | devops-reviewer | Fixed |
+| Root chown init container may be unnecessary | devops-reviewer | Deferred: check `ls -ld` on the node first (runbook) |
+| Egress 443 to anywhere; AppProject applied by hand | both | Accepted trade-offs, documented |

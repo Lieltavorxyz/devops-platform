@@ -38,3 +38,25 @@ describe('useScores.submitScore', () => {
     expect(await submitScore(submission)).toEqual({ ok: false, reason: 'rate_limited' });
   });
 });
+
+describe('useScores.getLeaderboard', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('refuses filter injection through URL params', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const res = await useScores().getLeaderboard('x"||id!="', 'easy');
+    expect(res.items).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('queries PocketBase for valid slugs', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ items: [{ nickname: 'a' }] }),
+    });
+    const res = await useScores().getLeaderboard('kubernetes', 'hard');
+    expect(res).toEqual({ items: [{ nickname: 'a' }], source: 'remote' });
+    expect(decodeURIComponent(fetchMock.mock.calls[0][0])).toContain('category="kubernetes"');
+  });
+});
+

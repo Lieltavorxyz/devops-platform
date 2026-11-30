@@ -35,4 +35,39 @@ describe('useInterviewSession', () => {
     expect(history()).toHaveLength(1);
     expect(sessionStorage.getItem('interview.session')).toBeNull();
   });
+
+  it('ignores a double press: no skipped question, no duplicate history', () => {
+    const ids = interviewQuestions.slice(0, 3).map((q) => q.id);
+    const { result } = renderHook(() => useInterviewSession(), { wrapper });
+    act(() => { result.current.start(ids); });
+
+    // Two calls from the same render (Enter + click before React re-renders).
+    act(() => {
+      const { next } = result.current;
+      next();
+      next();
+    });
+    expect(result.current.currentQuestion.id).toBe(ids[1]);
+
+    act(() => { result.current.next(); });
+    act(() => {
+      const { next } = result.current;
+      next();
+      next();
+    });
+    expect(history()).toHaveLength(1);
+  });
+
+  it('keeps an answer typed in the same tick as next()', () => {
+    const ids = interviewQuestions.slice(0, 2).map((q) => q.id);
+    const { result } = renderHook(() => useInterviewSession(), { wrapper });
+    act(() => { result.current.start(ids); });
+    act(() => {
+      result.current.setAnswer('my answer');
+      result.current.next();
+    });
+    const saved = JSON.parse(sessionStorage.getItem('interview.session'));
+    expect(saved.answers[ids[0]]).toBe('my answer');
+    expect(saved.index).toBe(1);
+  });
 });
